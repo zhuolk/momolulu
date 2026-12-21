@@ -13,7 +13,16 @@ from __future__ import annotations
 import math
 
 from PyQt5.QtCore import QPoint, QRect, QRectF, Qt, QTimer
-from PyQt5.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt5.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from ui.theme import (
@@ -201,6 +210,28 @@ def icon_parts(
         star.closeSubpath()
         return [(disc.subtracted(star), _COIN_COLOR)]
     return []
+
+
+def vital_icon(key: str, size: int = 16) -> QIcon:
+    """把 `icon_parts` 的数值小图标渲染成 QIcon，菜单项与状态卡共用同一套造型。
+
+    同时提供 1× / 2× 两张位图，高分屏下也不糊。
+    """
+    icon = QIcon()
+    for scale in (1, 2):
+        canvas = size * scale
+        pixmap = QPixmap(canvas, canvas)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setPen(Qt.NoPen)
+        glyph = _ICON_SIZE * size / 16.0 * scale
+        for path, colour in icon_parts(key, canvas / 2.0, canvas / 2.0, glyph):
+            painter.setBrush(qcolor(colour))
+            painter.drawPath(path)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
 
 
 def _paint_rows(painter: QPainter, x: float, y: float, width: float, values, font) -> float:

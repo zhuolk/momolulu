@@ -6,7 +6,7 @@ from PyQt5.QtWidgets import QMenu, QSystemTrayIcon, QWidgetAction
 from pet.catalog import default_categories, set_track
 from pet.tray import Tray, ensure_tray_icon
 from ui.menu import MenuState, build_menu
-from ui.status_card import StatusHeader
+from ui.status_card import StatusHeader, vital_icon
 
 
 class Handlers:
@@ -291,6 +291,22 @@ def test_care_submenu_sits_after_interact_before_settings(qapp):
     order = [a.text().replace("&", "") for a in m.actions()]
     assert "照顾噜噜" not in order
     assert order.index("搞搞震") < order.index("睡觉") < order.index("干饭") < order.index("打工")
+
+
+def test_life_entries_use_matching_vital_icons(qapp):
+    """搞搞震 / 睡觉 / 干饭 / 打工 带上前置图标，且与顶部数值图标同源。"""
+    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    items = actions(m)
+    expected = {
+        "搞搞震": "mood",
+        "睡觉": "energy",
+        "干饭": "satiety",
+        "打工": "coins",
+    }
+    for label, key in expected.items():
+        icon = items[label].icon()
+        assert not icon.isNull()
+        assert icon.pixmap(16, 16).toImage() == vital_icon(key).pixmap(16, 16).toImage()
 
 
 # ---------------------------------------------------------------- 顶部数值摘要

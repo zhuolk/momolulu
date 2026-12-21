@@ -10,6 +10,7 @@ from ui.status_card import (
     header_height,
     icon_parts,
     level_color,
+    vital_icon,
 )
 
 RED = "#e5484d"
@@ -96,6 +97,14 @@ def test_coin_icon_is_a_holed_star_coin():
     path, colour = parts[0]
     assert colour == "#F0B429"
     assert path.contains(QPointF(0.0, 0.0)) is False
+
+
+def test_vital_icon_renders_all_vital_keys(qapp):
+    """菜单项复用的 QIcon 与状态卡图标同源，每个数值 key 都能渲染出非空位图。"""
+    for key in (*ROWS, "coins"):
+        icon = vital_icon(key)
+        assert not icon.isNull()
+        assert not icon.pixmap(16, 16).isNull()
 
 
 def test_header_fixed_size_and_state(qapp):

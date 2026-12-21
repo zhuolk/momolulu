@@ -12,7 +12,7 @@ from PyQt5.QtCore import QRectF, Qt
 from PyQt5.QtGui import QBitmap, QPainter, QRegion
 from PyQt5.QtWidgets import QActionGroup, QMenu, QMessageBox, QWidgetAction
 
-from ui.status_card import StatusHeader
+from ui.status_card import StatusHeader, vital_icon
 from ui.theme import RADIUS, menu_style
 
 MENU_KEYS = ("pomodoro", "water", "sit", "meal", "hourly")
@@ -186,23 +186,27 @@ def build_menu(parent, state: MenuState, handlers) -> QMenu:
     menu.addSeparator()
 
     interact = menu.addMenu("搞搞震")
+    interact.setIcon(vital_icon("mood"))
     interact.addAction("散步").triggered.connect(_slot(handlers, "stroll"))
     interact.addAction("吹泡泡").triggered.connect(_slot(handlers, "bubble"))
     interact.addAction("听歌").triggered.connect(_slot(handlers, "music"))
     interact.setEnabled(state.activity is None)
 
     sleep = menu.addAction("睡觉")
+    sleep.setIcon(vital_icon("energy"))
     sleep.setCheckable(True)
     sleep.setChecked(state.activity == "sleep")
     sleep.setEnabled(state.activity in (None, "sleep"))
     sleep.triggered.connect(_slot(handlers, "soothe"))
     feed = menu.addMenu("干饭")
+    feed.setIcon(vital_icon("satiety"))
     feed.setEnabled(state.activity is None)
     for key, label, price, affordable in state.foods:
         action = feed.addAction(f"{label}（{price} 噜噜币）")
         action.setEnabled(bool(affordable))
         action.triggered.connect(_slot(handlers, "buy_food", key))
     work = menu.addMenu("打工")
+    work.setIcon(vital_icon("coins"))
     work.setEnabled(state.activity in (None, "work"))
     clock_in = work.addAction("上班")
     clock_in.setCheckable(True)
