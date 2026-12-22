@@ -147,12 +147,10 @@ def test_leaving_edge_hide_plays_showup_again(qapp, tmp_path):
     app.shutdown()
 
 
-def test_pomodoro_focus_switches_the_idle_asset_to_think(qapp, tmp_path):
+def test_pomodoro_focus_switches_the_idle_asset_to_think(qapp, tmp_path, monkeypatch):
     """番茄钟专注期间待机素材换成 `think`，退出专注再换回 `idle`。"""
+    _freeze_start_date(monkeypatch, 10, 20)
     app = PetApp(root=build_root(tmp_path))
-    # 固定成普通日期，避免生日待机规则让这个用例在 12 月 22 日失效。
-    app.clock = lambda: datetime(2026, 10, 20, 9, 0, 0)
-    app._sync_life()
     app.behavior.tick(datetime.now() + timedelta(seconds=9))  # 让启动时的 `showup` 收尾
     assert app.behavior.state == "IDLE"
 
@@ -169,49 +167,96 @@ def test_pomodoro_focus_switches_the_idle_asset_to_think(qapp, tmp_path):
     app.shutdown()
 
 
-def _set_app_date(app, month, day):
-    app.clock = lambda: datetime(2026, month, day, 9, 0, 0)
-    app._sync_life()
-
-
-def test_birthday_replaces_idle_only_on_dec_22(qapp, tmp_path):
-    """12 月 22 日整天用 `birthday` 待机，前一天和后一天仍用 `idle`。"""
+def _birthday_root(tmp_path: Path, *, with_showup: bool = True) -> Path:
     root = build_root(tmp_path)
     data = load_categories(root / "assets" / "categories.json")
-    data["categories"]["birthday"]["files"] = ["lulu_003.gif"]
+    data["categories"]["birthday"]["files"] = ["lulu_002.gif"]
+    if with_showup:
+        data["categories"]["showup"]["files"] = ["lulu_003.gif"]
+        data["loops"]["lulu_003.gif"] = False
+    else:
+        # 连开场动画的回退素材也没有，`Sprite.play("showup")` 会直接失败。
+        data["categories"]["idle"]["files"] = []
     save_categories(root / "assets" / "categories.json", data)
-    app = PetApp(root=root)
+    return root
+
+
+def _freeze_start_date(monkeypatch, month: int, day: int) -> None:
+    """冻结宿主启动时看到的日期；Behavior 的时钟仍由测试显式推进。"""
+    # 放到过去，避免数值模块把测试推进的“未来时间”当成在线时长而扣数值、弹通知。
+    fixed = datetime(2025, month, day, 9, 0, 0)
+
+    class _FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed
+
+    monkeypatch.setattr(pet_main, "datetime", _FixedDateTime)
+
+
+def test_dec_22_birthday_plays_once_after_showup_then_returns_to_idle(
+    qapp, tmp_path, monkeypatch
+):
+    """12 月 22 日启动：开场动画后播 1 分钟生日素材，再回 idle，不替换待机。"""
+    _freeze_start_date(monkeypatch, 12, 22)
+    app = PetApp(root=_birthday_root(tmp_path))
     try:
-        _set_app_date(app, 10, 20)
-        app.behavior.tick(datetime.now() + timedelta(seconds=9))  # 让启动时的 `showup` 收尾
+        assert app.behavior.state == "SHOWUP"
+        assert app.behavior._idle_category == "idle"
+
+        app.sprite.play_finished.emit("showup")  # 开场动画播完
+        assert app.behavior.state == "BIRTHDAY"
+        assert app.sprite._current_category == "birthday"
+        assert app._idle_category == "idle" and app.behavior._idle_category == "idle"
+
+        until = app.behavior._state_until
+        assert until is not None
+        remaining = until - app.behavior._clock()
+        assert timedelta(seconds=59) < remaining <= timedelta(seconds=60)
+        app.behavior.tick(until - timedelta(milliseconds=100))
+        assert app.behavior.state == "BIRTHDAY"
+        app.behavior.tick(until)
         assert app.behavior.state == "IDLE"
+        assert app.sprite._current_category == "idle"
 
-        for month, day, state in (
-            (12, 21, "IDLE"),
-            (12, 22, "BIRTHDAY"),
-            (12, 23, "IDLE"),
-        ):
-            _set_app_date(app, month, day)
-            assert app.behavior.state == state
+        # 仍是 12 月 22 日，但节目结束后待机保持 idle；之后再次 showup 也不重播。
+        app._on_module_tick()
+        assert app.behavior.state == "IDLE"
+        app._play_showup()
+        app.sprite.play_finished.emit("showup")
+        assert app.behavior.state == "IDLE"
     finally:
         app.shutdown()
 
 
-def test_birthday_idle_does_not_override_work(qapp, tmp_path):
-    """`birthday` 只替换默认 `idle`；上班时仍优先播 `work`。"""
-    app = PetApp(root=build_root(tmp_path))
+def test_dec_22_birthday_starts_when_showup_cannot_play(
+    qapp, tmp_path, monkeypatch
+):
+    """开场动画连回退素材都没有时，12 月 22 日启动直接接生日素材。"""
+    _freeze_start_date(monkeypatch, 12, 22)
+    app = PetApp(root=_birthday_root(tmp_path, with_showup=False))
     try:
-        _set_app_date(app, 12, 22)
-        app.behavior.tick(datetime.now() + timedelta(seconds=9))  # 让启动时的 `showup` 收尾
         assert app.behavior.state == "BIRTHDAY"
-
-        app._toggle_work(True)
-        assert app.behavior.state == "WORK"
-
-        app._toggle_work(False)
-        assert app.behavior.state == "BIRTHDAY"
+        assert app.sprite._current_category == "birthday"
+        assert app._idle_category == "idle"
     finally:
         app.shutdown()
+
+
+def test_birthday_start_sequence_is_limited_to_dec_22(qapp, tmp_path, monkeypatch):
+    """只有 12 月 22 日启动才播生日素材；前一天和后一天仍按普通开场收尾。"""
+    for month, day in ((12, 21), (12, 23)):
+        _freeze_start_date(monkeypatch, month, day)
+        app = PetApp(root=_birthday_root(tmp_path / f"{month:02d}{day:02d}"))
+        try:
+            assert app.behavior.state == "SHOWUP"
+            app.sprite.play_finished.emit("showup")
+            assert app.behavior.state == "IDLE"
+            assert app._idle_category == "idle"
+            app._on_module_tick()
+            assert app.behavior.state == "IDLE"
+        finally:
+            app.shutdown()
 
 
 def test_double_click_does_not_open_settings(qapp, tmp_path, monkeypatch):

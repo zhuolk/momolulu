@@ -47,6 +47,7 @@ _TICK_MS = 100
 _FS_CHECK_MS = 1000
 _MODULE_TICK_MS = 1000
 _TOAST_MS = 6000
+_STARTUP_BIRTHDAY_MS = 60_000
 _PLAY_MOOD = 5
 _UPDATE_CHECK_DELAY_MS = 5000
 
@@ -168,6 +169,7 @@ class PetApp:
         self._hidden_by_fullscreen = False
         self._idle_category = "idle"
         self._after_meal = False
+        self._startup_birthday_pending = False
         self._shutdown_done = False
         self._wire_signals()
         self._start_ui()
@@ -556,6 +558,8 @@ class PetApp:
             self._after_meal = False
             if state == "IDLE":  # 只在正常吃完时续播，被打断就取消
                 self._start_shit()
+        if state == "IDLE" and self._startup_birthday_pending:
+            self._play_startup_birthday()
 
     def _play_showup(self) -> None:
         """启动后第一次露面：播一次 `showup`。"""
@@ -566,6 +570,21 @@ class PetApp:
         today = self.clock()
         if (today.month, today.day) == (12, 24):
             self._module_notify("噜噜生日快乐～今天也要开开心心", "birthday")
+
+    def _schedule_startup_birthday(self) -> None:
+        """12 月 22 日启动：开场动画结束后播 1 分钟 `birthday`，之后回待机。"""
+        today = self.clock()
+        if (today.month, today.day) != (12, 22):
+            return
+        self._startup_birthday_pending = True
+        if self.behavior.state != "SHOWUP":  # 开场动画没能播放：直接进生日片段
+            self._play_startup_birthday()
+
+    def _play_startup_birthday(self) -> None:
+        self._startup_birthday_pending = False
+        self.behavior.request(
+            "birthday", PRIORITY_MODULE, once=True, max_ms=_STARTUP_BIRTHDAY_MS
+        )
 
     # ------------------------------------------------------------ 实用模块
 
@@ -614,7 +633,6 @@ class PetApp:
         - 番茄钟专注联动上班；
         - 上班只加速心情衰减、搬砖只加速活力衰减，分别推给数值模块；
         - 专注 / 上班 / 搬砖各有自己的待机素材（`think` / `work` / `bricklay`）。
-        - 12 月 22 日的默认待机素材换成 `birthday`，其他待机分类优先级不变。
         """
         pomodoro = self.modules.get("pomodoro")
         focusing = bool(
@@ -632,15 +650,12 @@ class PetApp:
         if vitals is not None:
             vitals.set_working(working)
             vitals.set_bricklaying(bricklaying)
-        today = self.clock()
         if focusing and working:
             idle_cat = "think"
         elif working:
             idle_cat = "work"
         elif bricklaying:
             idle_cat = "bricklay"
-        elif (today.month, today.day) == (12, 22):
-            idle_cat = "birthday"
         else:
             idle_cat = "idle"
         if idle_cat != self._idle_category:
@@ -804,6 +819,7 @@ class PetApp:
         if not self.edge_hider.is_hidden:  # 直接以贴边隐藏形态启动时不算「露面」
             self._play_showup()
         self._celebrate_birthday()
+        self._schedule_startup_birthday()
         if pick(self.catalog, "idle", self.processed_dir) is None:
             print("assets/processed 为空，请先运行 tools_cli/prepare.py")
 
