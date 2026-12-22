@@ -614,6 +614,7 @@ class PetApp:
         - 番茄钟专注联动上班；
         - 上班只加速心情衰减、搬砖只加速活力衰减，分别推给数值模块；
         - 专注 / 上班 / 搬砖各有自己的待机素材（`think` / `work` / `bricklay`）。
+        - 12 月 22 日的默认待机素材换成 `birthday`，其他待机分类优先级不变。
         """
         pomodoro = self.modules.get("pomodoro")
         focusing = bool(
@@ -631,12 +632,15 @@ class PetApp:
         if vitals is not None:
             vitals.set_working(working)
             vitals.set_bricklaying(bricklaying)
+        today = self.clock()
         if focusing and working:
             idle_cat = "think"
         elif working:
             idle_cat = "work"
         elif bricklaying:
             idle_cat = "bricklay"
+        elif (today.month, today.day) == (12, 22):
+            idle_cat = "birthday"
         else:
             idle_cat = "idle"
         if idle_cat != self._idle_category:

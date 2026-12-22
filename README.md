@@ -5,7 +5,7 @@
 并支持启动时自动检查的素材热更与主程序自动更新。
 
 - 仓库：<https://github.com/zhuolk/momolulu>
-- 当前版本：`0.3.0`（见 `pet/version.py`）
+- 当前版本：`0.3.1`（见 `pet/version.py`）
 - 平台：Windows
 
 ## 特性
@@ -95,12 +95,12 @@ python tools_cli/build.py              # 打包
 `loop` 和 `enable` 填 `true` / `false`（留空表示不改动）。清单里点名的素材会先摘出原分类再按清单归位，
 没点名的完全不动。
 
-0.3.0 有 27 个动作分类，另有 `unassigned`；分类与回退规则见 `pet/catalog.py`。41 张 GIF 中启用 30 张。散步只用 `stroll`，该类没有可用素材时不会开始散步。
+0.3.1 有 27 个动作分类，另有 `unassigned`；分类与回退规则见 `pet/catalog.py`。41 张 GIF 中启用 32 张。散步只用 `stroll`，该类没有可用素材时不会开始散步。
 
 ## 开发
 
 ```powershell
-python -m pytest -q -p no:cacheprovider   # 0.3.0 共 408 个用例
+python -m pytest -q -p no:cacheprovider   # 0.3.1 共 415 个用例
 python tools_cli/build.py                 # 打包到 dist/momolulu/，产出 dist/momolulu-<版本>.zip 与 dist/latest.json
 ```
 

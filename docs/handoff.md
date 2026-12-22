@@ -11,8 +11,8 @@
 
 - 仓库（**公开**）：<https://github.com/zhuolk/momolulu>
 - 分支：`main` —— 发布直接推 `main`，自动更新只认 `main` 上的 `update/latest.json`
-- 当前版本：`0.3.0`（唯一来源 `pet/version.py` 的 `VERSION`）
-- 测试：408 个 pytest 用例全量通过
+- 当前版本：`0.3.1`（唯一来源 `pet/version.py` 的 `VERSION`）
+- 测试：415 个 pytest 用例全量通过
 - 本地构建：PyInstaller onedir 约 119 MB；分发 zip 约 52 MB。若旧程序占用 dist，可用 `tools_cli/build.py --out <独立目录>`。
 - 已具备自动更新：启动时探测远端 `latest.json`，有新版弹窗征得同意后下载整包自替换（详见「自动更新」）
 
@@ -105,7 +105,7 @@ tools_cli/            开发工具（不进产物）
   gif_pipeline.py     GIF 流水线（缩放 / 抽帧 / 调色 / 体积控制）＋ 保留但不再调用的去背函数
   contact_sheet.py    生成预览接触表
   build.py            PyInstaller 打包 + 素材外置 + 打 zip + 生成 latest.json
-tests/                408 个用例（pytest，conftest 里提供 qapp fixture）
+tests/                415 个用例（pytest，conftest 里提供 qapp fixture）
 assets/               素材（外置，不打进 exe，当前 41 张 `processed/lulu_001~041.gif`）
 update/latest.json    自动更新清单（**发布源，必须入库**）
 docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词）+ superpowers 下的 spec / plan
@@ -120,7 +120,8 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   `Sprite.play()` 按**被选中素材的实测轨道**渲染（不要按分类固定轨道）。
   管线按**首帧是否有 alpha** 分轨：自带 alpha → 透明轨；没去背 → 卡片轨
   （渲染层套一层圆角卡片把不透明背景框起来，见 `render_frame()`），不再拒收。
-  `tracks` 里没有记录的素材按 `auto` 处理，渲染走透明分支。
+  `tracks` 里没有记录的素材按 `auto` 处理，渲染走透明分支；`pick(..., track="transparent")`
+  也把 `auto` 当作透明轨候选，避免旧素材被轨道筛选整体排除。
 - **是否可循环由素材说了算**：`assets/categories.json` 的 `loops` 字段（文件名 → bool）记录每张素材
   是否可循环，缺省或非布尔值一律当**可循环**（兼容 0.2.4 及更早的 json）。
   `Sprite.play(category)` 只按**被选中素材**的属性设 `QMovie.loopCount`（`-1` 一直播、`1` 播一次），
@@ -142,6 +143,7 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   - `awake`：睡觉中被任何请求打断时插播一次（`request()` 检测到从 `sleep` 出来，
     `_to_idle()` 那条路走同一个入口），最多 8s 后回待机（可循环素材也靠这个计时兜底）。
   - 专注、上班、搬砖分别将待机分类切为 `think`、`work`、`bricklay`；期间可自主走动，不会自动入睡。
+    12 月 22 日的默认待机分类换成 `birthday`，专注 / 上班 / 搬砖的优先级不变。
   - `move`：拖拽时播（`on_drag_started`）；没这个分类的素材则定格当前一帧。
   - `sport`：久坐提醒触发时播（`modules/health_reminder.py` 的 SIT 表情分类）。
 - **贴边隐藏** `pet/edge_hide.py`：拖到屏幕左右边缘松手即缩进屏幕外，只露 **24px** 桔子窄条
@@ -225,7 +227,7 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   - `assets/id_map.csv`：id / raw / track 对照表（目前 `prepare.py` 已不生成，仅历史遗留）
   - `assets/categories.json`：分类结构、每张图的实测轨道（`tracks`）、是否可循环（`loops`）
     与是否启用（`enabled`）；`loops` / `enabled` 缺省或非布尔值分别当 `true` / 启用
-- 27 个动作分类另加 `unassigned`；`pet/catalog.py` 是分类与回退链的真相源。`stroll` 不回退；`drink→eat`、`move→walk`、`anxious→angry` 后再按通用链降级。0.3.0 有 41 张 GIF，11 张停用，整包及热更清单均含 30 张 GIF。
+- 27 个动作分类另加 `unassigned`；`pet/catalog.py` 是分类与回退链的真相源。`stroll` 不回退；`drink→eat`、`move→walk`、`anxious→angry` 后再按通用链降级。0.3.1 有 41 张 GIF，9 张停用，整包及热更清单均含 32 张 GIF。
   `tracks` 里 `lulu_027~036` 是 `transparent`、`lulu_037~041` 是 `card`（这 5 张没去背，走卡片轨）。
 - 默认参数：`TOL=32`、`EDGE_MIN=0.70`、`MAX_SIDE=200`、`MAX_FPS=10`、`COLORS=96`、`MAX_BYTES=300KB`。
   高帧率 / 高分辨率素材要显式放宽，例如散步那张用的是
@@ -261,7 +263,7 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
 
 ```powershell
 cd momolulu
-python -m pytest -q -p no:cacheprovider   # 全量测试，期望 408 项且退出码 0（本机不打印汇总行）
+python -m pytest -q -p no:cacheprovider   # 全量测试，期望 415 项且退出码 0（本机不打印汇总行）
 python tools_cli/build.py                 # 打包到 dist/momolulu/，并产出 dist/momolulu-<版本>.zip 与 dist/latest.json
 python tools_cli/prepare.py               # 素材预处理
 python tools_cli/contact_sheet.py         # 生成预览接触表
@@ -287,7 +289,7 @@ python tools_cli/assign.py assets/assign.csv --prune      # 按清单落盘，�
   新素材默认 `true`。当前 41 张里有 8 张是 `false`（`lulu_001` `005` `006` `007` `013` `016` `027` `037`）。
 - **素材启用属性**：每张素材在 `categories.json` 的 `enabled` 里标「是否启用」，缺省视为启用。
   标成 `false` 的素材**不参与播放**（同类里会被跳过，选不出来）且**打包时被忽略**
-  （不进产物目录，也不进自动更新素材清单）。菜单入口、数值变化与工种互斥规则见 README 的「右键菜单」。睡眠恢复活力，生日当天（12 月 24 日）启动时触发生日表情。
+  （不进产物目录，也不进自动更新素材清单）。菜单入口、数值变化与工种互斥规则见 README 的「右键菜单」。睡眠恢复活力，生日当天（12 月 24 日）启动时触发生日表情；12 月 22 日整天默认待机改用 `birthday`（专注、上班、搬砖仍用各自待机素材）。
 - **提醒模块默认值**：`pomodoro` 关、`health_reminder` 开（喝水 45min / 久坐 60min）、
   `meal_reminder` 开（12:00、18:30）、`hourly_chime` 关；`vitals` / `economy` 均开（初始 80/80/80、0 币）。
 
@@ -310,7 +312,8 @@ python tools_cli/assign.py assets/assign.csv --prune      # 按清单落盘，�
    「插播式覆盖」。要「醒觉播完再接原表情」得给行为机加个待播队列，产品上还没定。
 8. `categories.json` 的 `tracks` 只记了 `lulu_027~041`（`027~036` 透明轨、`037~041` 卡片轨）；
    更早的 `lulu_001~026` 没有记录（素材改名那轮重置的遗留），它们实测都自带 alpha，
-   `track_of()` 返回 `auto`、渲染走透明分支，画面正确；若要把旧素材也补上实测轨道，得重跑一次素材管线。
+   `track_of()` 返回 `auto`、渲染走透明分支，画面正确；优先选透明轨时 `auto` 也参与候选。
+   若要把旧素材也补上实测轨道，得重跑一次素材管线。
 
 ## 在另一台电脑继续
 
@@ -319,7 +322,7 @@ git clone https://github.com/zhuolk/momolulu.git
 cd momolulu
 python -m pip install -r requirements.txt
 python -m pip install pytest pyinstaller
-python -m pytest -q -p no:cacheprovider    # 期望 408 项且退出码 0
+python -m pytest -q -p no:cacheprovider    # 期望 415 项且退出码 0
 ```
 
 然后让 AI 先读本文件、再读 `docs/superpowers/specs/` 与 `plans/` 即可接手。
@@ -345,6 +348,9 @@ python -m pytest -q -p no:cacheprovider    # 期望 408 项且退出码 0
   下载整包 → 校验 sha256 与体积 → 解压到 `%TEMP%/momolulu-update/momolulu.new/`（剥掉 zip 顶层目录）
   → 写 `updater.bat` → 退出主程序 → 由 bat 在进程结束后做目录交换（程序**自己覆盖不了自己**），
   并保留用户 `config.json`、失败可回滚。
+  更新弹窗会原样展示 `latest.json` 的 `notes`，其文案**必须先经人工确认**；未确认时不得展示
+  任何更新内容，`notes` 必须留空（`""`），弹窗只提醒「新版本 <版本号>」。AI 不得自行填写或
+  发布未确认的 `notes`。
 
 踩过的坑（别再踩）：
 
@@ -370,14 +376,14 @@ python -m pytest -q -p no:cacheprovider    # 期望 408 项且退出码 0
 1. 改 `pet/version.py` 的 `VERSION`
 2. `python tools_cli/build.py`
    → 产出 `dist/momolulu/`（onedir）、`dist/momolulu-<版本>.zip`、`dist/latest.json`
-   （注意 `dist/latest.json` 的 `notes` 是**空的**，发布前自己填）
+   （注意 `dist/latest.json` 的 `notes` 是**空的**；只有经人工确认的文案才能填入，未确认保持空字符串）
 3. 建 GitHub Release 并上传整包。**本机没有 `gh` CLI**（`build.py` 末尾那两行 `gh` 提示只是文案），两条路：
    - 网页手动：新建 tag `v<版本>` 的 Release，把 `dist/momolulu-<版本>.zip` 拖上去；
    - 或 REST API（系统自带 `curl.exe`；PAT 从本机 Git 凭据管理器取）：
      `POST https://api.github.com/repos/zhuolk/momolulu/releases` 建 release，
      再 `POST https://uploads.github.com/repos/zhuolk/momolulu/releases/<id>/assets?name=momolulu-<版本>.zip`
      上传资产。**上传后核对返回的 `digest`（sha256）与本地 `Get-FileHash` 是否逐字一致**。
-4. 把 `dist/latest.json` 的内容（**补上 `notes`**）覆盖到仓库 `update/latest.json`，`git push`
+4. 把 `dist/latest.json` 的内容（`notes` 仅填**经人工确认**的文案；未确认保持空字符串 `""`）覆盖到仓库 `update/latest.json`，`git push`
    —— **顺序很重要：先让 Release 资产可下载，再推 `latest.json`**，否则用户会探测到新版却下载 404。
 5. 素材有变动时 `assets/` 已在 git 里，push 完即生效。
 6. 复核：`curl` 拉一次 raw 上的 `latest.json` 确认版本号与 `sha256` / `size` 对得上；

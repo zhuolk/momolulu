@@ -240,7 +240,12 @@ def add_unassigned(data: dict, names: list[str], tracks: dict[str, str]) -> None
 def _filter_track(data: dict, names: list[str], track: str | None) -> list[str]:
     if track is None:
         return names
-    matched = [n for n in names if track_of(data, n) == track]
+    matched = []
+    for name in names:
+        actual = track_of(data, name)
+        # 没有轨道记录的旧素材按透明轨渲染，优先选透明轨时也作为候选。
+        if actual == track or (track == "transparent" and actual == "auto"):
+            matched.append(name)
     return matched or names  # 符合轨道的为空时忽略轨道条件，宁可有素材
 
 

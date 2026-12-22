@@ -93,6 +93,19 @@ def test_pick_prefers_requested_track(tmp_path):
     assert pick(d, "idle", tmp_path, track="card").name == "lulu_001.gif"
 
 
+def test_pick_treats_unrecorded_track_as_transparent(tmp_path):
+    """旧素材没有轨道记录，但按透明轨渲染，应与其他透明素材一起随机。"""
+    prep(tmp_path, ("lulu_001.gif", "lulu_002.gif", "lulu_003.gif"))
+    d = default_categories()
+    d["categories"]["idle"]["files"] = ["lulu_001.gif", "lulu_002.gif", "lulu_003.gif"]
+    set_track(d, "lulu_001.gif", "card"); set_track(d, "lulu_002.gif", "transparent")
+    # lulu_003.gif 没有 tracks 记录，按约定属于透明分支。
+    rng = random.Random(7)
+    picked = {pick(d, "idle", tmp_path, track="transparent", rng=rng).name for _ in range(50)}
+    assert picked == {"lulu_002.gif", "lulu_003.gif"}
+    assert pick(d, "idle", tmp_path, track="card", rng=random.Random(7)).name == "lulu_001.gif"
+
+
 def test_pick_is_deterministic_with_seeded_rng(tmp_path):
     prep(tmp_path, ("lulu_001.gif", "lulu_002.gif"))
     d = default_categories()
@@ -156,6 +169,14 @@ def test_pick_skips_disabled_assets(tmp_path):
 
     set_enabled(d, "lulu_001.gif", False)
     assert pick(d, "idle", tmp_path) is None
+
+
+def test_shipped_sleep_assets_are_enabled():
+    """哄睡入场和循环素材不能禁用，否则会回退到 idle，永远接不到 sleep2。"""
+    cats = Path(__file__).resolve().parents[1] / "assets" / "categories.json"
+    data = load_categories(cats)
+    assert enabled_of(data, "lulu_037.gif") is True
+    assert enabled_of(data, "lulu_038.gif") is True
 
 
 def test_pick_scan_fallback_also_skips_disabled(tmp_path):

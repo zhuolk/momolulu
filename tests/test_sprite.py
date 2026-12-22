@@ -145,6 +145,19 @@ def test_movie_cache_bounded_and_switches_assets(qapp, tmp_path):
     assert s.movie_cache_size() <= 3
 
 
+def test_default_track_plays_assets_without_track_record(qapp, tmp_path):
+    """默认透明轨也要随机到没有轨道记录的旧素材，否则待机会永远只播一张。"""
+    names = ("lulu_001.gif", "lulu_002.gif")
+    d = catalog_with(tmp_path, names=names)
+    del d["tracks"]["lulu_002.gif"]  # 模拟旧素材缺少轨道记录 → auto
+    s = Sprite(d, tmp_path, DEFAULTS)
+    played = set()
+    for _ in range(50):
+        assert s.play("idle") is True
+        played.add(Path(s.current_movie().fileName()).name)
+    assert played == set(names)
+
+
 def test_freeze_unfreeze_and_passthrough(qapp, tmp_path):
     s = Sprite(catalog_with(tmp_path), tmp_path, DEFAULTS)
     s.play("idle"); s.freeze()

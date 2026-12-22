@@ -27,7 +27,7 @@
 
 ## 测试
 
-- 全量：`python -m pytest -q -p no:cacheprovider`（0.3.0 共 **408** 个用例）。
+- 全量：`python -m pytest -q -p no:cacheprovider`（0.3.1 共 **415** 个用例）。
 - 本机 **不打印 `N passed` 汇总行**，判断全绿看**退出码是否为 0**；
   用例数用 `--collect-only -q -p no:cacheprovider` 逐文件求和交叉确认。
 - 加 `-p no:cacheprovider` 避免在仓库留下 `.pytest_cache`。
@@ -69,6 +69,9 @@
   2. `python tools_cli/build.py` 打包；
   3. 建 GitHub Release 并上传整包，**核对远端 `digest` 与本地 sha256 一致、资产可下载**；
   4. **最后**才更新并推送仓库内 `update/latest.json`（它是自动更新的唯一发布源，只认 `main`）。
+- **更新提醒文案人工确认门禁**：`update/latest.json` 的 `notes` 会原样显示在更新提醒弹窗里。
+  后续每次发版，`notes` 文案必须先经人工确认；未确认时不得展示任何更新内容，把 `notes` 留空
+  （`""`），仅提醒有新版本。AI 不得自行填写或发布未确认的 `notes`。
 - 发布直接推 `main`。
 
 ## 已知坑（别再踩）

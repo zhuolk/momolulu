@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import QApplication
 import main as pet_main
 from main import PetApp
 from pet.behavior import PRIORITY_AUTO, STROLL, WANDER
-from pet.catalog import default_categories, save_categories
+from pet.catalog import default_categories, load_categories, save_categories
 from pet.config import DEFAULTS, load_config, save_config
 from pet.stroll import STROLL_SPEED_PX
 from pet.wander import WALK_SPEED_PX
@@ -150,6 +150,9 @@ def test_leaving_edge_hide_plays_showup_again(qapp, tmp_path):
 def test_pomodoro_focus_switches_the_idle_asset_to_think(qapp, tmp_path):
     """番茄钟专注期间待机素材换成 `think`，退出专注再换回 `idle`。"""
     app = PetApp(root=build_root(tmp_path))
+    # 固定成普通日期，避免生日待机规则让这个用例在 12 月 22 日失效。
+    app.clock = lambda: datetime(2026, 10, 20, 9, 0, 0)
+    app._sync_life()
     app.behavior.tick(datetime.now() + timedelta(seconds=9))  # 让启动时的 `showup` 收尾
     assert app.behavior.state == "IDLE"
 
@@ -164,6 +167,51 @@ def test_pomodoro_focus_switches_the_idle_asset_to_think(qapp, tmp_path):
     app._on_module_tick()
     assert app.behavior.state == "IDLE"
     app.shutdown()
+
+
+def _set_app_date(app, month, day):
+    app.clock = lambda: datetime(2026, month, day, 9, 0, 0)
+    app._sync_life()
+
+
+def test_birthday_replaces_idle_only_on_dec_22(qapp, tmp_path):
+    """12 月 22 日整天用 `birthday` 待机，前一天和后一天仍用 `idle`。"""
+    root = build_root(tmp_path)
+    data = load_categories(root / "assets" / "categories.json")
+    data["categories"]["birthday"]["files"] = ["lulu_003.gif"]
+    save_categories(root / "assets" / "categories.json", data)
+    app = PetApp(root=root)
+    try:
+        _set_app_date(app, 10, 20)
+        app.behavior.tick(datetime.now() + timedelta(seconds=9))  # 让启动时的 `showup` 收尾
+        assert app.behavior.state == "IDLE"
+
+        for month, day, state in (
+            (12, 21, "IDLE"),
+            (12, 22, "BIRTHDAY"),
+            (12, 23, "IDLE"),
+        ):
+            _set_app_date(app, month, day)
+            assert app.behavior.state == state
+    finally:
+        app.shutdown()
+
+
+def test_birthday_idle_does_not_override_work(qapp, tmp_path):
+    """`birthday` 只替换默认 `idle`；上班时仍优先播 `work`。"""
+    app = PetApp(root=build_root(tmp_path))
+    try:
+        _set_app_date(app, 12, 22)
+        app.behavior.tick(datetime.now() + timedelta(seconds=9))  # 让启动时的 `showup` 收尾
+        assert app.behavior.state == "BIRTHDAY"
+
+        app._toggle_work(True)
+        assert app.behavior.state == "WORK"
+
+        app._toggle_work(False)
+        assert app.behavior.state == "BIRTHDAY"
+    finally:
+        app.shutdown()
 
 
 def test_double_click_does_not_open_settings(qapp, tmp_path, monkeypatch):
