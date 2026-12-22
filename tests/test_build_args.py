@@ -22,3 +22,10 @@ def test_build_args_uses_out_dir(tmp_path):
     out = tmp_path / "dist"
     args = build_args(tmp_path, out)
     assert args[args.index("--distpath") + 1] == str(out)
+
+
+def test_build_args_embeds_tray_icon_as_exe_icon(tmp_path):
+    """exe 文件图标取构建时由 tray_icon 生成的 .ico。"""
+    out = tmp_path / "dist"
+    args = build_args(tmp_path, out)
+    assert args[args.index("--icon") + 1] == str(out / "tray_icon.ico")

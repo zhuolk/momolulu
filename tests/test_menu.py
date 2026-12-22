@@ -191,7 +191,8 @@ def test_interact_submenu_holds_stroll_and_bubble(qapp):
     m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
     assert "搞搞震" in actions(m)
     interact = actions(actions(m)["搞搞震"].menu())
-    assert "散步" in interact and "吹泡泡" in interact
+    assert {"散步", "吹泡泡", "听歌"} <= set(interact)
+    assert "唱歌" not in interact
 
 
 def test_interact_submenu_sits_after_tools_before_settings(qapp):

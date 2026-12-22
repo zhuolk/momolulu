@@ -53,6 +53,8 @@ CATEGORIES: tuple[str, ...] = (
     "work",
     "bubble",
     "birthday",
+    "sing",
+    "christmas",
 )
 UNASSIGNED = "unassigned"
 VERSION = 4

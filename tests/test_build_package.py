@@ -2,7 +2,15 @@ import json
 import zipfile
 from pathlib import Path
 
-from tools_cli.build import asset_manifest, build_zip, stage_assets, write_latest_json
+from PIL import Image
+
+from tools_cli.build import (
+    asset_manifest,
+    build_zip,
+    ensure_exe_icon,
+    stage_assets,
+    write_latest_json,
+)
 
 
 def _fake_app(tmp_path: Path) -> Path:
@@ -102,3 +110,19 @@ def test_write_latest_json_fields(tmp_path):
     assert len(data["package"]["sha256"]) == 64
     assert data["assets"]["base"] == "https://raw.githubusercontent.com/zhuolk/momolulu/main/assets/"
     assert data["assets"]["files"]["processed/lulu_001.gif"]
+
+
+def test_ensure_exe_icon_reuses_tray_icon(tmp_path):
+    """exe 图标由 tray_icon 生成，产出可被 Pillow 识别的多尺寸 ICO。"""
+    assets = tmp_path / "assets"
+    processed = assets / "processed"
+    processed.mkdir(parents=True)
+    Image.new("RGBA", (80, 60), (200, 80, 40, 255)).save(processed / "lulu_008.gif")
+
+    ico = ensure_exe_icon(tmp_path, tmp_path / "dist")
+
+    assert ico == tmp_path / "dist" / "tray_icon.ico"
+    assert (assets / "tray_icon.png").exists()
+    with Image.open(ico) as image:
+        assert image.format == "ICO"
+        assert (64, 64) in image.info["sizes"]

@@ -174,6 +174,18 @@
       ],
       "track": "card"
     },
+    "sing": {
+      "files": [
+        "lulu_042.gif"
+      ],
+      "track": "transparent"
+    },
+    "christmas": {
+      "files": [
+        "lulu_043.gif"
+      ],
+      "track": "card"
+    },
     "unassigned": {
       "files": [],
       "track": "auto"
@@ -194,7 +206,9 @@
     "lulu_038.gif": "card",
     "lulu_039.gif": "card",
     "lulu_040.gif": "card",
-    "lulu_041.gif": "card"
+    "lulu_041.gif": "card",
+    "lulu_042.gif": "transparent",
+    "lulu_043.gif": "card"
   },
   "loops": {
     "lulu_001.gif": false,
@@ -237,7 +251,9 @@
     "lulu_038.gif": true,
     "lulu_039.gif": true,
     "lulu_040.gif": true,
-    "lulu_041.gif": true
+    "lulu_041.gif": true,
+    "lulu_042.gif": true,
+    "lulu_043.gif": true
   },
   "enabled": {
     "lulu_001.gif": true,
@@ -280,6 +296,8 @@
     "lulu_038.gif": true,
     "lulu_039.gif": true,
     "lulu_040.gif": true,
-    "lulu_041.gif": true
+    "lulu_041.gif": true,
+    "lulu_042.gif": true,
+    "lulu_043.gif": true
   }
 }

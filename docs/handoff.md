@@ -11,8 +11,8 @@
 
 - 仓库（**公开**）：<https://github.com/zhuolk/momolulu>
 - 分支：`main` —— 发布直接推 `main`，自动更新只认 `main` 上的 `update/latest.json`
-- 当前版本：`0.3.1`（唯一来源 `pet/version.py` 的 `VERSION`）
-- 测试：415 个 pytest 用例全量通过
+- 当前版本：`0.3.2`（唯一来源 `pet/version.py` 的 `VERSION`）
+- 测试：422 个 pytest 用例全量通过
 - 本地构建：PyInstaller onedir 约 119 MB；分发 zip 约 52 MB。若旧程序占用 dist，可用 `tools_cli/build.py --out <独立目录>`。
 - 已具备自动更新：启动时探测远端 `latest.json`，有新版弹窗征得同意后下载整包自替换（详见「自动更新」）
 
@@ -105,8 +105,8 @@ tools_cli/            开发工具（不进产物）
   gif_pipeline.py     GIF 流水线（缩放 / 抽帧 / 调色 / 体积控制）＋ 保留但不再调用的去背函数
   contact_sheet.py    生成预览接触表
   build.py            PyInstaller 打包 + 素材外置 + 打 zip + 生成 latest.json
-tests/                415 个用例（pytest，conftest 里提供 qapp fixture）
-assets/               素材（外置，不打进 exe，当前 41 张 `processed/lulu_001~041.gif`）
+tests/                422 个用例（pytest，conftest 里提供 qapp fixture）
+assets/               素材（外置，不打进 exe，当前 43 张 `processed/lulu_001~043.gif`）
 update/latest.json    自动更新清单（**发布源，必须入库**）
 docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词）+ superpowers 下的 spec / plan
 ```
@@ -140,8 +140,11 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   （默认取分类名大写，`walk → WANDER`、`stroll → STROLL` 是特例）。几个「插播式」触发点：
   - `showup`：启动后首次露面（`main._start_ui`）与从贴边隐藏恢复（`_on_edge_hidden_changed`）
     各播一次，播完回待机。
-  - 12 月 22 日启动：开场 `showup` 播完后播 `birthday` 至多 1 分钟，到时回当前待机分类；
-    不再把整日的默认待机分类替换为 `birthday`。
+  - 12 月 23 日启动：开场 `showup` 播完后播 `birthday` 至多 1 分钟，到时回当前待机分类；
+    不再把整日的默认待机分类替换为 `birthday`。当天处于 `IDLE` 时每 5 分钟触发一次 `sing`
+    至多 1 分钟并冒泡「Happy Birthday to You ~」1 分钟（`main._maybe_birthday_sing`）；
+    到点时不是 `IDLE` 就等回到 `IDLE` 再触发，非 12 月 23 日不触发。
+  - 12 月 25 日启动：开场 `showup` 播完后播 `christmas` 至多 1 分钟，到时回当前待机分类。
   - `awake`：睡觉中被任何请求打断时插播一次（`request()` 检测到从 `sleep` 出来，
     `_to_idle()` 那条路走同一个入口），最多 8s 后回待机（可循环素材也靠这个计时兜底）。
   - 专注、上班、搬砖分别将待机分类切为 `think`、`work`、`bricklay`；期间可自主走动，不会自动入睡。
@@ -228,8 +231,8 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   - `assets/id_map.csv`：id / raw / track 对照表（目前 `prepare.py` 已不生成，仅历史遗留）
   - `assets/categories.json`：分类结构、每张图的实测轨道（`tracks`）、是否可循环（`loops`）
     与是否启用（`enabled`）；`loops` / `enabled` 缺省或非布尔值分别当 `true` / 启用
-- 27 个动作分类另加 `unassigned`；`pet/catalog.py` 是分类与回退链的真相源。`stroll` 不回退；`drink→eat`、`move→walk`、`anxious→angry` 后再按通用链降级。0.3.1 有 41 张 GIF，9 张停用，整包及热更清单均含 32 张 GIF。
-  `tracks` 里 `lulu_027~036` 是 `transparent`、`lulu_037~041` 是 `card`（这 5 张没去背，走卡片轨）。
+- 29 个动作分类另加 `unassigned`；`pet/catalog.py` 是分类与回退链的真相源。`stroll` 不回退；`drink→eat`、`move→walk`、`anxious→angry` 后再按通用链降级。0.3.2 有 43 张 GIF，9 张停用，整包及热更清单均含 34 张 GIF。
+  `tracks` 里 `lulu_027~036`、`lulu_042` 是 `transparent`、`lulu_037~041`、`lulu_043` 是 `card`（后者 6 张没去背，走卡片轨）。
 - 默认参数：`TOL=32`、`EDGE_MIN=0.70`、`MAX_SIDE=200`、`MAX_FPS=10`、`COLORS=96`、`MAX_BYTES=300KB`。
   高帧率 / 高分辨率素材要显式放宽，例如散步那张用的是
   `--max-side 240 --fps 20 --max-kb 500`（240×240、34 帧、394KB），
@@ -264,7 +267,7 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
 
 ```powershell
 cd momolulu
-python -m pytest -q -p no:cacheprovider   # 全量测试，期望 415 项且退出码 0（本机不打印汇总行）
+python -m pytest -q -p no:cacheprovider   # 全量测试，期望 422 项且退出码 0（本机不打印汇总行）
 python tools_cli/build.py                 # 打包到 dist/momolulu/，并产出 dist/momolulu-<版本>.zip 与 dist/latest.json
 python tools_cli/prepare.py               # 素材预处理
 python tools_cli/contact_sheet.py         # 生成预览接触表
@@ -287,10 +290,10 @@ python tools_cli/assign.py assets/assign.csv --prune      # 按清单落盘，�
 - **素材可循环属性**：每张素材在 `categories.json` 的 `loops` 里标「是否可循环」。可循环的素材
   **永远循环**（调用方无法要求它只播一次）；标成「只播一次」的素材播完最后一帧就停下回待机
   （`idle` 则接着挑下一张待机图继续播，不会死在末帧；散步途中不截断，由一圈走完统一收尾）。
-  新素材默认 `true`。当前 41 张里有 8 张是 `false`（`lulu_001` `005` `006` `007` `013` `016` `027` `037`）。
+  新素材默认 `true`。当前 43 张里有 8 张是 `false`（`lulu_001` `005` `006` `007` `013` `016` `027` `037`）。
 - **素材启用属性**：每张素材在 `categories.json` 的 `enabled` 里标「是否启用」，缺省视为启用。
   标成 `false` 的素材**不参与播放**（同类里会被跳过，选不出来）且**打包时被忽略**
-  （不进产物目录，也不进自动更新素材清单）。菜单入口、数值变化与工种互斥规则见 README 的「右键菜单」。睡眠恢复活力，生日当天（12 月 24 日）启动时触发生日表情；12 月 22 日启动时在开场动画之后播放 `birthday` 1 分钟，再切回当前待机分类（不替换整日待机）。
+  （不进产物目录，也不进自动更新素材清单）。菜单入口、数值变化与工种互斥规则见 README 的「右键菜单」。睡眠恢复活力，生日当天（12 月 23 日）启动时显示生日祝福气泡；开场动画之后播放 `birthday` 1 分钟，再切回当前待机分类（不替换整日待机），当天处于 `IDLE` 时每 5 分钟播放 `sing` 1 分钟并冒泡「Happy Birthday to You ~」1 分钟。12 月 25 日启动时在开场动画之后播放 `christmas` 1 分钟。
 - **提醒模块默认值**：`pomodoro` 关、`health_reminder` 开（喝水 45min / 久坐 60min）、
   `meal_reminder` 开（12:00、18:30）、`hourly_chime` 关；`vitals` / `economy` 均开（初始 80/80/80、0 币）。
 
@@ -307,11 +310,11 @@ python tools_cli/assign.py assets/assign.csv --prune      # 按清单落盘，�
    - 主程序更新：`info["package"]` 存在时**弹窗**征求同意，才下载整包自替换。
 6. `.gitignore` 覆盖 `dist/`、`*.spec`、`config.json`、`momolulu.log`、`.superpowers/`、
    `assets/raw/`、`.index.json`、`id_map.csv`、`prepare_report.json`、`contact_sheet_*.png`、
-   `tray_icon.png`。clone 后 `assets/` 里只有 `processed` 的 41 张图与 `categories.json`；
+   `tray_icon.png`。clone 后 `assets/` 里只有 `processed` 的 43 张图与 `categories.json`；
    完整素材链路（`raw/` 采集件与账本）需要另外传输。
 7. 睡着时被点击 / 提醒打断，只会播 `awake`，被打断的那个表情（如喝水 / 开心）不播——当前是
    「插播式覆盖」。要「醒觉播完再接原表情」得给行为机加个待播队列，产品上还没定。
-8. `categories.json` 的 `tracks` 只记了 `lulu_027~041`（`027~036` 透明轨、`037~041` 卡片轨）；
+8. `categories.json` 的 `tracks` 只记了 `lulu_027~043`（`027~036`、`042` 透明轨，`037~041`、`043` 卡片轨）；
    更早的 `lulu_001~026` 没有记录（素材改名那轮重置的遗留），它们实测都自带 alpha，
    `track_of()` 返回 `auto`、渲染走透明分支，画面正确；优先选透明轨时 `auto` 也参与候选。
    若要把旧素材也补上实测轨道，得重跑一次素材管线。
@@ -323,7 +326,7 @@ git clone https://github.com/zhuolk/momolulu.git
 cd momolulu
 python -m pip install -r requirements.txt
 python -m pip install pytest pyinstaller
-python -m pytest -q -p no:cacheprovider    # 期望 415 项且退出码 0
+python -m pytest -q -p no:cacheprovider    # 期望 422 项且退出码 0
 ```
 
 然后让 AI 先读本文件、再读 `docs/superpowers/specs/` 与 `plans/` 即可接手。

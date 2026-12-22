@@ -5,7 +5,7 @@
 并支持启动时自动检查的素材热更与主程序自动更新。
 
 - 仓库：<https://github.com/zhuolk/momolulu>
-- 当前版本：`0.3.1`（见 `pet/version.py`）
+- 当前版本：`0.3.2`（见 `pet/version.py`）
 - 平台：Windows
 
 ## 特性
@@ -16,6 +16,7 @@
   睡觉被叫醒先演一次 `awake` 再回神；番茄钟专注期间一直「思考」（待机素材换成 `think`）；
   久坐提醒触发时动一动（`sport`）；拖拽时是 `move`（没这个素材就定格当前一帧）。
 - **自主走动**：待机久了会在桌面上慢慢走（约 40px/s），碰到屏幕边缘折返并转身。
+- **生日唱歌**：12 月 23 日处于待机状态时，每 5 分钟播放一次 `sing` 并冒泡「Happy Birthday to You ~」，持续 1 分钟；到点时不是待机则等回到待机再播。
 - **绕屏散步**（右键「搞搞震 ▸ 散步」）：先瞬移到屏幕右下角，再沿屏幕边缘逆时针走一圈，
   四角各逆时针转 90° 保持脚贴边，走完落回待机，中途拖拽即中止。贴着**任务栏上沿**走，
   不会钻进任务栏那条带里被压住。
@@ -95,12 +96,12 @@ python tools_cli/build.py              # 打包
 `loop` 和 `enable` 填 `true` / `false`（留空表示不改动）。清单里点名的素材会先摘出原分类再按清单归位，
 没点名的完全不动。
 
-0.3.1 有 27 个动作分类，另有 `unassigned`；分类与回退规则见 `pet/catalog.py`。41 张 GIF 中启用 32 张。散步只用 `stroll`，该类没有可用素材时不会开始散步。
+0.3.2 有 29 个动作分类，另有 `unassigned`；分类与回退规则见 `pet/catalog.py`。43 张 GIF 中启用 34 张。散步只用 `stroll`，该类没有可用素材时不会开始散步。
 
 ## 开发
 
 ```powershell
-python -m pytest -q -p no:cacheprovider   # 0.3.1 共 415 个用例
+python -m pytest -q -p no:cacheprovider   # 0.3.2 共 422 个用例
 python tools_cli/build.py                 # 打包到 dist/momolulu/，产出 dist/momolulu-<版本>.zip 与 dist/latest.json
 ```
 

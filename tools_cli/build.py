@@ -29,6 +29,7 @@ from pet.version import VERSION  # noqa: E402
 APP_NAME = "momolulu"
 ENTRY = "main.py"
 REPO = "zhuolk/momolulu"
+EXE_ICON = "tray_icon.ico"
 
 # 开发期文件：`prepare.py` / `contact_sheet.py` / `assign.py` 的产物，运行期一个都不读，不外发。
 _DEV_ONLY = (
@@ -40,10 +41,18 @@ _DEV_ONLY = (
 )
 
 
-def build_args(project_root: Path, out_dir: Path, name: str = APP_NAME) -> list[str]:
+def build_args(
+    project_root: Path,
+    out_dir: Path,
+    name: str = APP_NAME,
+    icon_path: Path | None = None,
+) -> list[str]:
     """拼出 PyInstaller 命令行参数；不传任何 `--add-data`（素材外置）。"""
-    project_root = Path(project_root)
-    out_dir = Path(out_dir)
+    project_root = Path(project_root).resolve()
+    out_dir = Path(out_dir).resolve()
+    icon_path = (
+        Path(icon_path).resolve() if icon_path is not None else out_dir / EXE_ICON
+    )
     return [
         sys.executable,
         "-m",
@@ -53,6 +62,8 @@ def build_args(project_root: Path, out_dir: Path, name: str = APP_NAME) -> list[
         "--noconfirm",  # 重复打包时直接覆盖旧产物，不交互提问
         "--name",
         name,
+        "--icon",
+        str(icon_path),
         "--distpath",
         str(out_dir),
         "--workpath",
@@ -61,6 +72,30 @@ def build_args(project_root: Path, out_dir: Path, name: str = APP_NAME) -> list[
         str(out_dir),
         str(project_root / ENTRY),
     ]
+
+
+def ensure_exe_icon(project_root: Path, out_dir: Path) -> Path:
+    """用托盘图标生成 PyInstaller 用的多尺寸 .ico，保证 exe 文件图标与托盘一致。"""
+    from PIL import Image
+
+    from pet.tray import ensure_tray_icon
+
+    project_root = Path(project_root)
+    assets_dir = project_root / "assets"
+    png_path = ensure_tray_icon(
+        assets_dir / "processed",
+        load_categories(assets_dir / "categories.json"),
+        assets_dir / "tray_icon.png",
+    )
+    ico_path = Path(out_dir) / EXE_ICON
+    ico_path.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(png_path) as image:
+        image.convert("RGBA").save(
+            ico_path,
+            format="ICO",
+            sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64)],
+        )
+    return ico_path
 
 
 def disabled_assets(assets_dir: Path) -> set[str]:
@@ -186,9 +221,10 @@ def run_build(
         print("缺少 PyInstaller，请先执行：python -m pip install pyinstaller")
         return 1
 
-    project_root = Path(project_root)
-    out_dir = Path(out_dir) if out_dir is not None else project_root / "dist"
-    args = build_args(project_root, out_dir, name)
+    project_root = Path(project_root).resolve()
+    out_dir = Path(out_dir).resolve() if out_dir is not None else project_root / "dist"
+    icon_path = ensure_exe_icon(project_root, out_dir)
+    args = build_args(project_root, out_dir, name, icon_path=icon_path)
     print("执行：" + " ".join(args))
     PyInstaller.__main__.run(args[3:])
     stage_assets(project_root, out_dir, name)

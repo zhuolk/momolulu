@@ -6,17 +6,24 @@ from pathlib import Path
 import copy
 
 from PIL import Image
+import pytest
 from PyQt5.QtCore import QPoint, QTimer
 from PyQt5.QtWidgets import QApplication
 
 import main as pet_main
 from main import PetApp
-from pet.behavior import PRIORITY_AUTO, STROLL, WANDER
+from pet.behavior import PRIORITY_AUTO, PRIORITY_MODULE, STROLL, WANDER
 from pet.catalog import default_categories, load_categories, save_categories
 from pet.config import DEFAULTS, load_config, save_config
 from pet.stroll import STROLL_SPEED_PX
 from pet.wander import WALK_SPEED_PX
 from ui.toast import ANCHOR_GAP
+
+
+@pytest.fixture(autouse=True)
+def _default_non_birthday_date(monkeypatch):
+    """默认把宿主日期冻结在非生日日期，避免测试依赖运行当天。"""
+    _freeze_start_date(monkeypatch, 10, 20)
 
 
 def build_root(tmp_path: Path) -> Path:
@@ -167,10 +174,12 @@ def test_pomodoro_focus_switches_the_idle_asset_to_think(qapp, tmp_path, monkeyp
     app.shutdown()
 
 
-def _birthday_root(tmp_path: Path, *, with_showup: bool = True) -> Path:
+def _birthday_root(
+    tmp_path: Path, *, with_showup: bool = True, category: str = "birthday"
+) -> Path:
     root = build_root(tmp_path)
     data = load_categories(root / "assets" / "categories.json")
-    data["categories"]["birthday"]["files"] = ["lulu_002.gif"]
+    data["categories"][category]["files"] = ["lulu_002.gif"]
     if with_showup:
         data["categories"]["showup"]["files"] = ["lulu_003.gif"]
         data["loops"]["lulu_003.gif"] = False
@@ -194,11 +203,11 @@ def _freeze_start_date(monkeypatch, month: int, day: int) -> None:
     monkeypatch.setattr(pet_main, "datetime", _FixedDateTime)
 
 
-def test_dec_22_birthday_plays_once_after_showup_then_returns_to_idle(
+def test_dec_23_birthday_plays_once_after_showup_then_returns_to_idle(
     qapp, tmp_path, monkeypatch
 ):
-    """12 月 22 日启动：开场动画后播 1 分钟生日素材，再回 idle，不替换待机。"""
-    _freeze_start_date(monkeypatch, 12, 22)
+    """12 月 23 日启动：开场动画后播 1 分钟生日素材，再回 idle，不替换待机。"""
+    _freeze_start_date(monkeypatch, 12, 23)
     app = PetApp(root=_birthday_root(tmp_path))
     try:
         assert app.behavior.state == "SHOWUP"
@@ -219,7 +228,7 @@ def test_dec_22_birthday_plays_once_after_showup_then_returns_to_idle(
         assert app.behavior.state == "IDLE"
         assert app.sprite._current_category == "idle"
 
-        # 仍是 12 月 22 日，但节目结束后待机保持 idle；之后再次 showup 也不重播。
+        # 仍是 12 月 23 日，但节目结束后待机保持 idle；之后再次 showup 也不重播。
         app._on_module_tick()
         assert app.behavior.state == "IDLE"
         app._play_showup()
@@ -229,11 +238,11 @@ def test_dec_22_birthday_plays_once_after_showup_then_returns_to_idle(
         app.shutdown()
 
 
-def test_dec_22_birthday_starts_when_showup_cannot_play(
+def test_dec_23_birthday_starts_when_showup_cannot_play(
     qapp, tmp_path, monkeypatch
 ):
-    """开场动画连回退素材都没有时，12 月 22 日启动直接接生日素材。"""
-    _freeze_start_date(monkeypatch, 12, 22)
+    """开场动画连回退素材都没有时，12 月 23 日启动直接接生日素材。"""
+    _freeze_start_date(monkeypatch, 12, 23)
     app = PetApp(root=_birthday_root(tmp_path, with_showup=False))
     try:
         assert app.behavior.state == "BIRTHDAY"
@@ -243,9 +252,9 @@ def test_dec_22_birthday_starts_when_showup_cannot_play(
         app.shutdown()
 
 
-def test_birthday_start_sequence_is_limited_to_dec_22(qapp, tmp_path, monkeypatch):
-    """只有 12 月 22 日启动才播生日素材；前一天和后一天仍按普通开场收尾。"""
-    for month, day in ((12, 21), (12, 23)):
+def test_birthday_start_sequence_is_limited_to_dec_23(qapp, tmp_path, monkeypatch):
+    """只有 12 月 23 日启动才播生日素材；前一天和后一天仍按普通开场收尾。"""
+    for month, day in ((12, 22), (12, 24)):
         _freeze_start_date(monkeypatch, month, day)
         app = PetApp(root=_birthday_root(tmp_path / f"{month:02d}{day:02d}"))
         try:
@@ -255,6 +264,110 @@ def test_birthday_start_sequence_is_limited_to_dec_22(qapp, tmp_path, monkeypatc
             assert app._idle_category == "idle"
             app._on_module_tick()
             assert app.behavior.state == "IDLE"
+        finally:
+            app.shutdown()
+
+
+def test_dec_25_christmas_plays_once_after_showup_then_returns_to_idle(
+    qapp, tmp_path, monkeypatch
+):
+    """12 月 25 日启动：开场动画后播 1 分钟圣诞素材，再回 idle。"""
+    _freeze_start_date(monkeypatch, 12, 25)
+    app = PetApp(root=_birthday_root(tmp_path, category="christmas"))
+    try:
+        assert app.behavior.state == "SHOWUP"
+        app.sprite.play_finished.emit("showup")
+        assert app.behavior.state == "CHRISTMAS"
+        assert app.sprite._current_category == "christmas"
+
+        until = app.behavior._state_until
+        assert until is not None
+        remaining = until - app.behavior._clock()
+        assert timedelta(seconds=59) < remaining <= timedelta(seconds=60)
+        app.behavior.tick(until)
+        assert app.behavior.state == "IDLE"
+        assert app.sprite._current_category == "idle"
+    finally:
+        app.shutdown()
+
+
+def test_dec_23_birthday_sing_every_five_minutes_while_idle(
+    qapp, tmp_path, monkeypatch
+):
+    """12 月 23 日：待机每 5 分钟触发一次 sing 并冒泡 1 分钟。"""
+    _freeze_start_date(monkeypatch, 12, 23)
+    app = PetApp(root=_birthday_root(tmp_path, category="sing"))
+    now = datetime(2025, 12, 23, 9, 0, 0)
+    try:
+        app.sprite.play_finished.emit("showup")
+        assert app.behavior.state == "BIRTHDAY"
+        app.behavior.tick(app.behavior._state_until)
+        assert app.behavior.state == "IDLE"
+
+        app._maybe_birthday_sing(now)
+        assert app._next_birthday_sing_at == now + timedelta(minutes=5)
+        app._maybe_birthday_sing(now + timedelta(minutes=4, seconds=59))
+        assert app.behavior.state == "IDLE"
+
+        app._maybe_birthday_sing(now + timedelta(minutes=5))
+        assert app.behavior.state == "SING"
+        assert app.sprite._current_category == "sing"
+        assert app.toast.isVisible() is True
+        assert app.toast.current_text == "Happy Birthday to You ~"
+        assert app.toast._timer.interval() == 60_000
+        until = app.behavior._state_until
+        assert until is not None
+        remaining = until - app.behavior._clock()
+        assert timedelta(seconds=59) < remaining <= timedelta(seconds=60)
+        assert app._next_birthday_sing_at == now + timedelta(minutes=10)
+
+        app.sprite.play_finished.emit("sing")
+        assert app.behavior.state == "IDLE"
+        app._maybe_birthday_sing(now + timedelta(minutes=10))
+        assert app.behavior.state == "SING"
+    finally:
+        app.shutdown()
+
+
+def test_birthday_sing_requires_idle_state(qapp, tmp_path, monkeypatch):
+    """到点时不是 idle 就不打断，等回到 idle 再唱。"""
+    _freeze_start_date(monkeypatch, 12, 23)
+    app = PetApp(root=_birthday_root(tmp_path, category="sing"))
+    now = datetime(2025, 12, 23, 9, 0, 0)
+    try:
+        app.sprite.play_finished.emit("showup")
+        assert app.behavior.state == "BIRTHDAY"
+        app.behavior.tick(app.behavior._state_until)
+        assert app.behavior.state == "IDLE"
+        app._maybe_birthday_sing(now)
+
+        assert app.behavior.request("stroll", PRIORITY_MODULE, once=False)
+        app.toast.hide()
+        app._maybe_birthday_sing(now + timedelta(minutes=5))
+        assert app.behavior.state == "STROLL"
+        assert app.toast.isVisible() is False
+
+        app.behavior.on_stroll_finished()
+        assert app.behavior.state == "IDLE"
+        app._maybe_birthday_sing(now + timedelta(minutes=5))
+        assert app.behavior.state == "SING"
+        assert app.toast.current_text == "Happy Birthday to You ~"
+    finally:
+        app.shutdown()
+
+
+def test_birthday_sing_is_limited_to_dec_23(qapp, tmp_path, monkeypatch):
+    """只有 12 月 23 日才触发生日唱歌。"""
+    for month, day in ((12, 22), (12, 24)):
+        _freeze_start_date(monkeypatch, month, day)
+        app = PetApp(root=_birthday_root(tmp_path / f"{month:02d}{day:02d}", category="sing"))
+        now = datetime(2025, month, day, 9, 0, 0)
+        try:
+            app.sprite.play_finished.emit("showup")
+            app._maybe_birthday_sing(now)
+            app._maybe_birthday_sing(now + timedelta(minutes=5))
+            assert app.behavior.state == "IDLE"
+            assert app.toast.isVisible() is False
         finally:
             app.shutdown()
 

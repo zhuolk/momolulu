@@ -7,7 +7,7 @@ import random
 import subprocess
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from PyQt5.QtCore import Qt, QPoint, QTimer
@@ -48,6 +48,10 @@ _FS_CHECK_MS = 1000
 _MODULE_TICK_MS = 1000
 _TOAST_MS = 6000
 _STARTUP_BIRTHDAY_MS = 60_000
+_STARTUP_CHRISTMAS_MS = 60_000
+_BIRTHDAY_SING_INTERVAL = timedelta(minutes=5)
+_BIRTHDAY_SING_MS = 60_000
+_BIRTHDAY_SING_TEXT = "Happy Birthday to You ~"
 _PLAY_MOOD = 5
 _UPDATE_CHECK_DELAY_MS = 5000
 
@@ -170,6 +174,8 @@ class PetApp:
         self._idle_category = "idle"
         self._after_meal = False
         self._startup_birthday_pending = False
+        self._startup_christmas_pending = False
+        self._next_birthday_sing_at: datetime | None = None
         self._shutdown_done = False
         self._wire_signals()
         self._start_ui()
@@ -354,7 +360,7 @@ class PetApp:
         state = self.behavior.state
         if state == SLEEP:
             return "sleep"
-        if state in (STROLL, "BUBBLE", "MUSIC"):
+        if state in (STROLL, "BUBBLE", "MUSIC", "SING"):
             return "play"
         if state in ("WATERMELON", "HAMBURGER", "SHIT"):
             return "food"
@@ -558,23 +564,26 @@ class PetApp:
             self._after_meal = False
             if state == "IDLE":  # 只在正常吃完时续播，被打断就取消
                 self._start_shit()
-        if state == "IDLE" and self._startup_birthday_pending:
-            self._play_startup_birthday()
+        if state == "IDLE":
+            if self._startup_birthday_pending:
+                self._play_startup_birthday()
+            elif self._startup_christmas_pending:
+                self._play_startup_christmas()
 
     def _play_showup(self) -> None:
         """启动后第一次露面：播一次 `showup`。"""
         self.behavior.play_showup()
 
     def _celebrate_birthday(self) -> None:
-        """12 月 24 日生日当天：启动时让噜噜播一次 `birthday`。"""
+        """12 月 23 日生日当天：启动时显示生日祝福气泡。"""
         today = self.clock()
-        if (today.month, today.day) == (12, 24):
-            self._module_notify("噜噜生日快乐～今天也要开开心心", "birthday")
+        if (today.month, today.day) == (12, 23):
+            self._show_toast("噜噜生日快乐～今天也要开开心心")
 
     def _schedule_startup_birthday(self) -> None:
-        """12 月 22 日启动：开场动画结束后播 1 分钟 `birthday`，之后回待机。"""
+        """12 月 23 日启动：开场动画结束后播 1 分钟 `birthday`，之后回待机。"""
         today = self.clock()
-        if (today.month, today.day) != (12, 22):
+        if (today.month, today.day) != (12, 23):
             return
         self._startup_birthday_pending = True
         if self.behavior.state != "SHOWUP":  # 开场动画没能播放：直接进生日片段
@@ -584,6 +593,21 @@ class PetApp:
         self._startup_birthday_pending = False
         self.behavior.request(
             "birthday", PRIORITY_MODULE, once=True, max_ms=_STARTUP_BIRTHDAY_MS
+        )
+
+    def _schedule_startup_christmas(self) -> None:
+        """12 月 25 日启动：开场动画结束后播 1 分钟 `christmas`，之后回待机。"""
+        today = self.clock()
+        if (today.month, today.day) != (12, 25):
+            return
+        self._startup_christmas_pending = True
+        if self.behavior.state != "SHOWUP":  # 开场动画没能播放：直接进圣诞片段
+            self._play_startup_christmas()
+
+    def _play_startup_christmas(self) -> None:
+        self._startup_christmas_pending = False
+        self.behavior.request(
+            "christmas", PRIORITY_MODULE, once=True, max_ms=_STARTUP_CHRISTMAS_MS
         )
 
     # ------------------------------------------------------------ 实用模块
@@ -626,6 +650,27 @@ class PetApp:
             if module.enabled:
                 module.tick(now)
         self._sync_life()
+        self._maybe_birthday_sing(now)
+
+    def _maybe_birthday_sing(self, now: datetime | None = None) -> None:
+        """12 月 23 日生日当天：待机时每 5 分钟唱一次歌并冒泡 1 分钟。"""
+        if now is None:
+            now = self.clock()
+        if (now.month, now.day) != (12, 23):
+            self._next_birthday_sing_at = None
+            return
+        if self._next_birthday_sing_at is None:
+            self._next_birthday_sing_at = now + _BIRTHDAY_SING_INTERVAL
+            return
+        if now < self._next_birthday_sing_at:
+            return
+        if self.behavior.state != "IDLE":
+            return
+        if self.behavior.request(
+            "sing", PRIORITY_MODULE, once=True, max_ms=_BIRTHDAY_SING_MS
+        ):
+            self._show_toast(_BIRTHDAY_SING_TEXT, duration_ms=_BIRTHDAY_SING_MS)
+        self._next_birthday_sing_at = now + _BIRTHDAY_SING_INTERVAL
 
     def _sync_life(self) -> None:
         """把番茄钟 / 打工 / 数值三方在宿主这里牵线（模块之间不互相引用）。
@@ -820,6 +865,7 @@ class PetApp:
             self._play_showup()
         self._celebrate_birthday()
         self._schedule_startup_birthday()
+        self._schedule_startup_christmas()
         if pick(self.catalog, "idle", self.processed_dir) is None:
             print("assets/processed 为空，请先运行 tools_cli/prepare.py")
 
