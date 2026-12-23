@@ -9,6 +9,9 @@
 - 分层：`tools_cli`（素材 / 打包）→ `pet`（核心）→ `modules`（功能）→ `ui`（界面）。
   功能模块必须实现 `enable/tick/disable`，由 `main.py` 统一驱动。
 - 不要过度设计：只做被要求的改动，不顺手重构、不预置用不上的抽象。
+- **新增文字气泡（Toast）必须先征得用户同意**：不能随新功能擅自添加，也不默认加
+  “成功提示 / 缺币提示 / 状态提示”等气泡；可以提议，但只有用户明确同意后才能加。
+  用户明确要求保留的现有气泡不受影响。
 
 ## 本机环境注意
 
@@ -27,7 +30,7 @@
 
 ## 测试
 
-- 全量：`python -m pytest -q -p no:cacheprovider`（0.3.2 共 **443** 个用例）。
+- 全量：`python -m pytest -q -p no:cacheprovider`（0.3.4 共 **498** 个用例）。
 - 本机 **不打印 `N passed` 汇总行**，判断全绿看**退出码是否为 0**；
   用例数用 `--collect-only -q -p no:cacheprovider` 逐文件求和交叉确认。
 - 加 `-p no:cacheprovider` 避免在仓库留下 `.pytest_cache`。

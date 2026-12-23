@@ -44,3 +44,22 @@ def test_input_config_is_not_mutated(qapp):
     d.set_field("pet.scale", 1.8)
     d.values()
     assert cfg["pet"]["scale"] == DEFAULTS["pet"]["scale"]
+
+
+def test_idle_move_and_sleep_intervals_stay_config_only(qapp):
+    """横穿与入睡的间隔可从 config.json 调，但不出现在设置面板。"""
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["pet"]["idle_move_chance"] = 0.25
+    cfg["pet"]["state_intervals"]["idle_to_move"] = 45
+    cfg["pet"]["state_intervals"]["idle_to_sleep"] = 2400
+    d = SettingsDialog(cfg)
+    assert {"pet.idle_move_chance", "pet.state_intervals.idle_to_move",
+            "pet.state_intervals.idle_to_sleep"}.isdisjoint(d._setters)
+
+    d.set_field("pet.scale", 1.5)
+    assert d.accept() is True
+    out = d.values()
+    assert out["pet"]["scale"] == 1.5
+    assert out["pet"]["idle_move_chance"] == 0.25
+    assert out["pet"]["state_intervals"]["idle_to_move"] == 45
+    assert out["pet"]["state_intervals"]["idle_to_sleep"] == 2400

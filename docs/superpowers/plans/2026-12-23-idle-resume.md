@@ -1,5 +1,10 @@
 # 待机素材短暂打断恢复 Implementation Plan
 
+> 后续修订：这里“所有打断都恢复”的原范围会把首次随机结果永久锁死。现行合同以
+> `docs/superpowers/specs/2026-12-23-idle-resume-design.md` 为准：仅从最初离开待机起
+> 15 秒内返回同一分类才恢复，超时（如 1 分钟生日/唱歌、长睡唤醒）改为重新随机。
+> 本计划保留为当时的实施记录。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 噜噜待机时被短暂打断，回到同一个待机分类时继续播打断前那张素材（从第一帧重播）；只有主动打断后的返回才复用，自然播完、启动、切换待机分类和重建影片时仍随机。

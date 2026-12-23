@@ -24,21 +24,32 @@ IDLE = "IDLE"
 DRAGGED = "DRAGGED"
 WANDER = "WANDER"
 STROLL = "STROLL"
+MOVE_LEFT = "MOVE_LEFT"
+MOVE_RIGHT = "MOVE_RIGHT"
 SLEEP = "SLEEP"
+SLEEP_PENDING = "SLEEP_PENDING"
 AWAKE = "AWAKE"
 
 # 分类 → 状态名（默认取分类大写，个别需要不同叫法）
-_STATE_NAMES = {"walk": WANDER, "stroll": STROLL, "sleep1": SLEEP, "sleep2": SLEEP}
+_STATE_NAMES = {
+    "walk": WANDER,
+    "stroll": STROLL,
+    "move-left": MOVE_LEFT,
+    "move-right": MOVE_RIGHT,
+    "sleep1": SLEEP_PENDING,
+    "sleep2": SLEEP_PENDING,
+}
 # 待机时可能触发的小动作（顺序尝试，抽到的分类没素材就试下一个）
 _AUTO_ACTIONS = ("walk",)
 _SLEEP_CHANCE = 0.5
 _DEFAULT_MAX_MS = 8000
+_RESUME_MAX_MS = 15000  # 超过这个时间视为新场景，待机素材重新随机
 
 _SLEEP_CATEGORY = "sleep"       # 待机太久自动入睡时循环播的分类
 _SLEEP_INTRO = "sleep1"         # 哄睡：入场动画（播一次）
-_SLEEP_LOOP = "sleep2"          # 哄睡：睡着后持续循环
+_SLEEP_LOOP = "sleep2"          # 哄睡前段：循环一分钟再进入正式睡眠
+_SLEEP_LOOP_MS = 60_000         # 哄睡前段时长
 _SLEEP_CATEGORIES = (_SLEEP_CATEGORY, _SLEEP_INTRO, _SLEEP_LOOP)
-_MOVE_CATEGORY = "move"
 _AWAKE_CATEGORY = "awake"
 _SHOWUP_CATEGORY = "showup"
 
@@ -52,21 +63,31 @@ class Behavior(QObject):
 
     state_changed = pyqtSignal(str)
 
-    def __init__(self, sprite, config: dict, clock: Callable[[], datetime] = datetime.now):
+    def __init__(
+        self,
+        sprite,
+        config: dict,
+        clock: Callable[[], datetime] = datetime.now,
+        idle_move_direction: Callable[[], str | None] | None = None,
+    ):
         super().__init__()
         self._sprite = sprite
         self._config = config
         self._clock = clock
         self._rng = random.Random()
+        self._idle_move_direction = idle_move_direction or (lambda: None)
 
         self._state = IDLE
         self._priority = PRIORITY_IDLE
         self._state_until: datetime | None = None
         self._state_category: str | None = None
+        self._sleep_loop_until: datetime | None = None
         self._idle_category = "idle"
         self._resume_idle_category: str | None = None
+        self._resume_idle_at: datetime | None = None
         self._last_user_activity = clock()
         self._next_auto_at = clock()
+        self._idle_move_due: datetime | None = None
         self._wander_chance: float | None = None
         self._stopped = True
 
@@ -83,6 +104,7 @@ class Behavior(QObject):
         now = self._clock()
         self._last_user_activity = now
         self._next_auto_at = now + timedelta(seconds=self._wander_gap())
+        self._idle_move_due = self._next_idle_move_at(now)
         self.request(self._idle_category, PRIORITY_IDLE, once=False)
 
     def stop(self) -> None:
@@ -94,6 +116,9 @@ class Behavior(QObject):
             return
         self._idle_category = category
         self._resume_idle_category = None
+        self._resume_idle_at = None
+        now = self._clock()
+        self._idle_move_due = self._next_idle_move_at(now)
         if self._priority == PRIORITY_IDLE:
             self.request(category, PRIORITY_IDLE, once=False)
 
@@ -105,13 +130,15 @@ class Behavior(QObject):
         return self.request(_SHOWUP_CATEGORY, priority, once=True)
 
     def sleep(self, priority: int = PRIORITY_MODULE) -> bool:
-        """哄睡：先播一次 `sleep1` 作入场动画，播完由 `on_play_finished` 接 `sleep2` 持续循环。
+        """手动哄睡：`sleep1` 播完接 `sleep2`，循环满一分钟再由 `tick` 进入正式睡眠 `sleep`。
 
-        两个分类都没素材时返回 False（调用方只弹气泡）。
+        缺素材时跳过对应阶段；全部没素材时返回 False。
         """
         if self.request(_SLEEP_INTRO, priority, once=False):
             return True
-        return self.request(_SLEEP_LOOP, priority, once=False)
+        if self.request(_SLEEP_LOOP, priority, once=False):
+            return True
+        return self.request(_SLEEP_CATEGORY, priority, once=False)
 
     # ------------------------------------------------------------ 状态请求
 
@@ -127,7 +154,8 @@ class Behavior(QObject):
 
         `once` 只影响状态持续时间（`once=True` 时最多 `max_ms` 后回待机）；
         素材到底循环还是只播一次，由素材自己的 `loops` 属性说了算。
-        `resume` 只由 `_to_idle()` 传入：短暂打断结束后回到原待机分类时恢复原素材。
+        `resume` 只由 `_to_idle()` 传入：短暂打断结束后回到原待机分类时恢复原素材；
+        离开待机超过 `_RESUME_MAX_MS` 就不再恢复，避免随机结果被永久锁死。
         高于待机优先级的同名待机分类请求（如整点报时）仍随机选图且不更新待机记忆。
         """
         if priority < self._priority:
@@ -142,10 +170,16 @@ class Behavior(QObject):
             return False
         if priority > PRIORITY_IDLE:
             self._remember_interrupted_idle()
+            self._idle_move_due = None
         self._priority = priority
         self._state_category = category
         self._state_until = (
             self._clock() + timedelta(milliseconds=max_ms) if once else None
+        )
+        self._sleep_loop_until = (
+            self._clock() + timedelta(milliseconds=_SLEEP_LOOP_MS)
+            if category == _SLEEP_LOOP
+            else None
         )
         self._set_state(state_of(category))
         if waking:
@@ -156,25 +190,28 @@ class Behavior(QObject):
 
     def on_user_click(self) -> None:
         self._last_user_activity = self._clock()
+        self._idle_move_due = None
         self.request("confuse", PRIORITY_USER, once=True)
 
     def wake(self) -> None:
-        if self._state == SLEEP:
+        if self._state in (SLEEP, SLEEP_PENDING):
             self._last_user_activity = self._clock()
             self._to_idle()
 
     def on_fast_click(self) -> None:
         self._last_user_activity = self._clock()
+        self._idle_move_due = None
         self.request("angry", PRIORITY_USER, once=True)
 
     def on_drag_started(self) -> None:
         self._last_user_activity = self._clock()
+        self._idle_move_due = None
         self._remember_interrupted_idle()
         self._priority = PRIORITY_DRAG
         self._state_category = None
         self._state_until = None
-        if not self._sprite.play(_MOVE_CATEGORY):  # 没有「被拎起来」的素材就定格当前一帧
-            self._sprite.freeze()
+        self._sleep_loop_until = None
+        self._sprite.freeze()  # 被拎起时定格当前一帧，不用「走动」素材代替
         self._set_state(DRAGGED)
 
     def on_drag_finished(self) -> None:
@@ -188,14 +225,14 @@ class Behavior(QObject):
         散步是持续状态，素材播完不代表走完一圈（收尾交给 `on_stroll_finished`），
         否则不可循环的散步素材会让噜噜半路停下。哄睡的入场动画 `sleep1` 播完则接 `sleep2`。
         """
-        if self._state_category != category or self._state == STROLL:
+        if self._state_category != category or self._state in (STROLL, MOVE_LEFT, MOVE_RIGHT):
             return
         if self._state == state_of(self._idle_category):
             self.request(self._idle_category, PRIORITY_IDLE, once=False)  # 接着挑下一个待机素材
             return
         if category == _SLEEP_INTRO:
             if not self.request(_SLEEP_LOOP, self._priority, once=False):
-                self._to_idle()
+                self._enter_sleep(self._priority)
             return
         self._to_idle()
 
@@ -204,6 +241,12 @@ class Behavior(QObject):
         if self._state == STROLL:
             self._to_idle()
 
+    def on_idle_move_finished(self) -> None:
+        """自动横穿走到工作区边缘：回待机（仅当当前状态仍是横穿驱动的）。"""
+        if self._state in (MOVE_LEFT, MOVE_RIGHT):
+            # 横穿只是待机期间的小插曲，不能因此把原本的随机走动一直往后推。
+            self._to_idle(preserve_next_auto=True)
+
     # ------------------------------------------------------------ 推进
 
     def tick(self, now: datetime) -> None:
@@ -211,7 +254,15 @@ class Behavior(QObject):
             return
         if self._state_until is not None and now >= self._state_until:
             self._to_idle()
-        if self._state not in (IDLE, state_of(self._idle_category)):
+        if (
+            self._state == SLEEP_PENDING
+            and self._state_category == _SLEEP_LOOP
+            and self._sleep_loop_until is not None
+            and now >= self._sleep_loop_until
+        ):
+            self._enter_sleep(self._priority)
+            return
+        if self._state not in (IDLE, state_of(self._idle_category), MOVE_LEFT, MOVE_RIGHT):
             return
 
         idle_seconds = (now - self._last_user_activity).total_seconds()
@@ -220,9 +271,20 @@ class Behavior(QObject):
                 return
             # 掷到不睡、或压根没有睡觉素材（`request` 返回 False）：按常规节奏走小动作。
             # 「到点就无脑动一下」加上每 tick 重掷，会让动作一个接一个连播（看着像抽搐）。
-            if now >= self._next_auto_at:
-                self._auto_action(now)
-            return
+        if self._state in (MOVE_LEFT, MOVE_RIGHT):
+            return  # 横穿途中只允许被到点的自动入睡打断，不在这里另起小动作
+        if self._state == IDLE and self._idle_category == "idle":
+            if self._idle_move_due is None:
+                self._idle_move_due = self._next_idle_move_at(now)
+            if now >= self._idle_move_due:
+                self._idle_move_due = self._next_idle_move_at(now)
+                direction = self._idle_move_direction()
+                if (
+                    direction in ("left", "right")
+                    and self._chance(self._idle_move_chance())
+                    and self.request(f"move-{direction}", PRIORITY_AUTO, once=False)
+                ):
+                    return
         if now >= self._next_auto_at:
             self._auto_action(now)
 
@@ -255,18 +317,34 @@ class Behavior(QObject):
         self._state_until = self._clock() + timedelta(milliseconds=max_ms)
         self._set_state(AWAKE)
 
+    def _enter_sleep(self, priority: int) -> None:
+        """结束哄睡前段，切到正式睡眠；正式睡眠素材也缺失时回待机。"""
+        self._sleep_loop_until = None
+        if not self.request(_SLEEP_CATEGORY, priority, once=False):
+            self._to_idle()
+
     def _remember_interrupted_idle(self) -> None:
-        """离开待机前记下当前待机分类；打断期间换过分类则由 set_idle_category 清掉。"""
+        """离开待机前记下分类与时刻；嵌套打断不刷新，打断期间换分类则由 set_idle_category 清掉。"""
         if self._priority == PRIORITY_IDLE and self._state == state_of(self._idle_category):
             self._resume_idle_category = self._idle_category
+            self._resume_idle_at = self._clock()
 
-    def _to_idle(self) -> None:
-        """回待机；仅当待机分类没换过时恢复打断前那张素材。"""
-        resume = self._resume_idle_category == self._idle_category
+    def _to_idle(self, *, preserve_next_auto: bool = False) -> None:
+        """回待机；仅当分类没换且离开未超过短暂打断窗口时恢复原素材。"""
+        now = self._clock()
+        resume = (
+            self._resume_idle_category == self._idle_category
+            and self._resume_idle_at is not None
+            and now - self._resume_idle_at <= timedelta(milliseconds=_RESUME_MAX_MS)
+        )
         self._resume_idle_category = None
+        self._resume_idle_at = None
         self._priority = PRIORITY_IDLE
         self._state_category = None
-        self._next_auto_at = self._clock() + timedelta(seconds=self._wander_gap())
+        self._sleep_loop_until = None
+        if not preserve_next_auto:
+            self._next_auto_at = now + timedelta(seconds=self._wander_gap())
+        self._idle_move_due = self._next_idle_move_at(now)
         self.request(self._idle_category, PRIORITY_IDLE, once=False, resume=resume)
 
     def _set_state(self, state: str) -> None:
@@ -285,4 +363,15 @@ class Behavior(QObject):
         return self._rng.uniform(low, high)
 
     def _sleep_after(self) -> float:
-        return float(get(self._config, "pet.state_intervals.idle_to_sleep", 900))
+        return float(get(self._config, "pet.state_intervals.idle_to_sleep", 1800))
+
+    def _next_idle_move_at(self, now: datetime) -> datetime | None:
+        if self._idle_category != "idle":
+            return None
+        return now + timedelta(seconds=self._idle_move_after())
+
+    def _idle_move_after(self) -> float:
+        return float(get(self._config, "pet.state_intervals.idle_to_move", 180))
+
+    def _idle_move_chance(self) -> float:
+        return float(get(self._config, "pet.idle_move_chance", 1.0))

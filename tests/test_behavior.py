@@ -1,3 +1,4 @@
+import copy
 from datetime import datetime, timedelta
 from pet.behavior import Behavior, PRIORITY_AUTO, PRIORITY_MODULE, PRIORITY_USER
 from pet.config import DEFAULTS
@@ -39,9 +40,13 @@ class Clock:
     def adv(self, **kw): self.now += timedelta(**kw)
 
 
-def make():
-    clock, sp = Clock(), FakeSprite()
-    b = Behavior(sp, DEFAULTS, clock=clock)
+def make(config=None, *, direction=None, sprite=None):
+    clock, sp = Clock(), sprite if sprite is not None else FakeSprite()
+
+    def _direction():
+        return direction() if callable(direction) else direction
+
+    b = Behavior(sp, config or DEFAULTS, clock=clock, idle_move_direction=_direction)
     b.start()
     return b, sp, clock
 
@@ -76,31 +81,17 @@ def test_event_state_returns_to_idle_on_finish_or_timeout(qapp):
     assert b.state == "IDLE"
 
 
-def test_drag_plays_move_and_beats_module(qapp):
+def test_drag_freezes_current_frame_and_beats_module(qapp):
     b, sp, _ = make()
     b.request("eat", PRIORITY_MODULE)
+    played = list(sp.played)
     b.on_drag_started()
-    assert b.state == "DRAGGED" and sp.played[-1] == "move"
+    assert b.state == "DRAGGED" and sp.frozen is True
+    assert sp.played == played  # 不再用「走动」素材代替被拎起来的画面
     b.request("walk", PRIORITY_AUTO)
     assert b.state == "DRAGGED"
     b.on_drag_finished()
     assert b.state == "IDLE" and sp.frozen is False
-
-
-def test_drag_freezes_current_frame_when_move_is_missing(qapp):
-    """没有「被拎起来」的素材时定格当前那一帧，而不是换成占位图。"""
-
-    class NoMoveSprite(FakeSprite):
-        def play(self, category, *, resume=False, remember=True):
-            if category == "move":
-                return False
-            return super().play(category, resume=resume, remember=remember)
-
-    clock, sp = Clock(), NoMoveSprite()
-    b = Behavior(sp, DEFAULTS, clock=clock)
-    b.start()
-    b.on_drag_started()
-    assert b.state == "DRAGGED" and sp.frozen is True
 
 
 def test_waking_from_sleep_plays_awake_once(qapp):
@@ -133,17 +124,25 @@ def test_showup_returns_to_idle_after_finish(qapp):
     assert b.state == "IDLE" and sp.played[-1] == "idle"
 
 
-def test_soothe_plays_intro_then_loops_the_sleep_loop(qapp):
-    """哄睡：先播一次 `sleep1` 作入场动画，播完接 `sleep2` 持续循环。"""
-    b, sp, _ = make()
+def test_soothe_waits_one_minute_of_sleep2_before_entering_sleep(qapp):
+    """哄睡：`sleep1` 接 `sleep2`，`sleep2` 满一分钟才正式进入睡眠。"""
+    b, sp, clock = make()
     assert b.sleep() is True
-    assert b.state == "SLEEP" and sp.played[-1] == "sleep1"
+    assert b.state == "SLEEP_PENDING" and sp.played[-1] == "sleep1"
     b.on_play_finished("sleep1")
-    assert b.state == "SLEEP" and sp.played[-1] == "sleep2"
+    assert b.state == "SLEEP_PENDING" and sp.played[-1] == "sleep2"
+
+    clock.adv(seconds=59)
+    b.tick(clock())
+    assert b.state == "SLEEP_PENDING" and sp.played[-1] == "sleep2"
+
+    clock.adv(seconds=1)
+    b.tick(clock())
+    assert b.state == "SLEEP" and sp.played[-1] == "sleep"
 
 
 def test_soothe_falls_back_to_the_loop_when_intro_is_missing(qapp):
-    """没有入场素材时直接循环 `sleep2`。"""
+    """没有入场素材时直接播 `sleep2`，满一分钟仍要进入 `sleep`。"""
 
     class NoIntroSprite(FakeSprite):
         def play(self, category, *, resume=False, remember=True):
@@ -156,7 +155,58 @@ def test_soothe_falls_back_to_the_loop_when_intro_is_missing(qapp):
     b = Behavior(sp, DEFAULTS, clock=clock)
     b.start()
     assert b.sleep() is True
-    assert b.state == "SLEEP" and sp.played[-1] == "sleep2"
+    assert b.state == "SLEEP_PENDING" and sp.played[-1] == "sleep2"
+    clock.adv(seconds=60)
+    b.tick(clock())
+    assert b.state == "SLEEP" and sp.played[-1] == "sleep"
+
+
+def test_soothe_skips_missing_loop_and_enters_sleep_after_intro(qapp):
+    """有入场和正式睡眠、缺 `sleep2` 时，不再卡在入场动画。"""
+
+    class NoLoopSprite(FakeSprite):
+        def play(self, category, *, resume=False, remember=True):
+            self.played.append(category)
+            self.resume_flags.append(resume)
+            self.remember_flags.append(remember)
+            return category != "sleep2"
+
+    clock, sp = Clock(), NoLoopSprite()
+    b = Behavior(sp, DEFAULTS, clock=clock)
+    b.start()
+    assert b.sleep() is True
+    b.on_play_finished("sleep1")
+    assert b.state == "SLEEP" and sp.played[-1] == "sleep"
+
+
+def test_wake_cancels_pending_sleep_without_playing_awake(qapp):
+    """还没正式睡着时点睡觉开关，直接取消哄睡，不补演醒觉。"""
+    b, sp, clock = make()
+    b.sleep()
+    b.on_play_finished("sleep1")
+    b.wake()
+    assert b.state == "IDLE" and sp.played[-1] == "idle"
+    assert "awake" not in sp.played
+    clock.adv(seconds=61)
+    b.tick(clock())
+    assert b.state != "SLEEP"
+
+
+def test_interrupting_pending_sleep_does_not_fire_the_old_timer(qapp):
+    """哄睡前半段被提醒打断时，旧的一分钟期限不能把随后待机强行切回睡眠。"""
+    b, sp, clock = make()
+    b.force_wander_chance(0.0)
+    b.sleep()
+    b.on_play_finished("sleep1")
+    clock.adv(seconds=30)
+    assert b.request("eat", PRIORITY_MODULE) is True
+    assert b.state == "EAT" and "awake" not in sp.played
+    b.on_play_finished("eat")
+    assert b.state == "IDLE"
+
+    clock.adv(seconds=31)
+    b.tick(clock())
+    assert b.state != "SLEEP" and "sleep" not in sp.played
 
 
 def test_focus_mode_swaps_the_idle_category(qapp):
@@ -344,6 +394,36 @@ def test_timeout_returns_to_idle_with_resume(qapp):
     assert sp.played[-1] == "idle" and sp.resume_flags[-1] is True
 
 
+def test_long_interruption_returns_to_idle_without_resume(qapp):
+    """生日、唱歌等长场景结束回待机时重新随机，不能永久恢复同一张。"""
+    b, sp, clock = make()
+    b.request("birthday", PRIORITY_MODULE, once=True, max_ms=60000)
+    clock.adv(seconds=61)
+    b.tick(clock())
+    assert sp.played[-1] == "idle" and sp.resume_flags[-1] is False
+
+
+def test_long_sleep_then_wake_returns_to_idle_without_resume(qapp):
+    """睡着超过短暂打断窗口，被叫醒并播完醒觉后应重新随机待机素材。"""
+    b, sp, clock = make()
+    assert b.request("sleep", PRIORITY_AUTO, once=False) is True
+    clock.adv(seconds=16)
+    b.on_user_click()
+    b.on_play_finished("awake")
+    assert sp.played[-1] == "idle" and sp.resume_flags[-1] is False
+
+
+def test_resume_window_counts_from_original_idle_departure(qapp):
+    """嵌套打断不刷新计时：从最初离开待机算已超过窗口，就不能再恢复。"""
+    b, sp, clock = make()
+    b.on_user_click()
+    clock.adv(seconds=10)
+    b.on_fast_click()
+    clock.adv(seconds=6)
+    b.on_play_finished("angry")
+    assert sp.played[-1] == "idle" and sp.resume_flags[-1] is False
+
+
 def test_natural_idle_finish_picks_fresh_asset(qapp):
     b, sp, _ = make()
     b.on_play_finished("idle")
@@ -437,3 +517,196 @@ def test_same_name_custom_idle_category_interruption_is_fresh_and_then_resumes(q
     b.tick(clock())
     assert sp.played[-1] == "think"
     assert sp.resume_flags[-1] is True and sp.remember_flags[-1] is True
+
+
+# ------------------------------------------------------------ 待机自动横穿与配置
+
+
+def test_idle_move_after_180_seconds_to_left_is_sustained(qapp):
+    """待机满 180 秒自动横穿对应方向；素材只播一次也不代表走到边缘。"""
+    b, sp, clock = make(direction="left")
+    b.force_wander_chance(1.0)
+    clock.adv(seconds=179)
+    b.tick(clock())
+    assert b.state == "IDLE" and "move-left" not in sp.played
+
+    clock.adv(seconds=1)
+    b.tick(clock())
+    assert b.state == "MOVE_LEFT" and sp.played[-1] == "move-left"
+    assert b._state_until is None  # 持续状态，靠走到边缘后回调结束
+    b.on_play_finished("move-left")
+    assert b.state == "MOVE_LEFT"
+    b.on_idle_move_finished()
+    assert b.state == "IDLE" and sp.played[-1] == "idle"
+
+
+def test_idle_move_uses_right_direction_and_configured_interval(qapp):
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["pet"]["state_intervals"]["idle_to_move"] = 7
+    b, sp, clock = make(cfg, direction="right")
+    b.force_wander_chance(1.0)
+    clock.adv(seconds=6)
+    b.tick(clock())
+    assert b.state == "IDLE"
+    clock.adv(seconds=1)
+    b.tick(clock())
+    assert b.state == "MOVE_RIGHT" and sp.played[-1] == "move-right"
+
+
+def test_zero_idle_move_chance_rolls_once_per_interval_not_every_tick(qapp):
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["pet"]["idle_move_chance"] = 0.0
+    calls = []
+
+    def direction():
+        calls.append(True)
+        return "left"
+
+    b, sp, clock = make(cfg, direction=direction)
+    clock.adv(seconds=180)
+    for _ in range(10):
+        b.tick(clock())
+    assert len(calls) == 1  # 这一轮没掷中，下一个整周期再掷
+    assert b.state == "IDLE" and "move-left" not in sp.played
+
+    clock.adv(seconds=180)
+    b.tick(clock())
+    assert len(calls) == 2
+
+
+def test_user_click_restarts_idle_move_countdown(qapp):
+    b, sp, clock = make(direction="left")
+    b.force_wander_chance(1.0)
+    clock.adv(seconds=120)
+    b.on_user_click()
+    clock.adv(seconds=60)
+    b.on_play_finished("confuse")  # 此时回待机，重新计满 180 秒
+    clock.adv(seconds=179)
+    b.tick(clock())
+    assert b.state == "IDLE"
+    clock.adv(seconds=1)
+    b.tick(clock())
+    assert b.state == "MOVE_LEFT"
+
+
+def test_auto_move_only_runs_in_plain_idle_not_work_modes(qapp):
+    b, sp, clock = make(direction="left")
+    b.force_wander_chance(1.0)
+    b.set_idle_category("think")
+    clock.adv(seconds=180)
+    b.tick(clock())
+    assert b.state == "THINK" and "move-left" not in sp.played
+
+
+def test_sleep_takes_priority_at_the_same_1800_second_boundary(qapp):
+    b, sp, clock = make(direction="left")
+    b.force_wander_chance(1.0)
+    clock.adv(seconds=DEFAULTS["pet"]["state_intervals"]["idle_to_sleep"])
+    b.tick(clock())
+    assert b.state == "SLEEP" and sp.played[-1] == "sleep"
+    assert "move-left" not in sp.played
+
+
+def test_configured_sleep_interval_still_works_with_auto_move(qapp):
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["pet"]["state_intervals"]["idle_to_sleep"] = 42
+    b, sp, clock = make(cfg, direction="right")
+    b.force_wander_chance(1.0)
+    clock.adv(seconds=41)
+    b.tick(clock())
+    assert b.state == "IDLE"
+    clock.adv(seconds=1)
+    b.tick(clock())
+    assert b.state == "SLEEP"
+
+
+def test_auto_move_without_a_direction_does_not_retry_every_tick(qapp):
+    calls = []
+
+    def direction():
+        calls.append(True)
+        return None
+
+    b, sp, clock = make(direction=direction)
+    b.force_wander_chance(1.0)
+    clock.adv(seconds=180)
+    for _ in range(10):
+        b.tick(clock())
+    assert len(calls) == 1 and b.state == "IDLE"
+    assert "move-left" not in sp.played and "move-right" not in sp.played
+    clock.adv(seconds=180)
+    b.tick(clock())
+    assert len(calls) == 2
+
+
+def test_missing_direction_asset_does_not_retry_every_tick(qapp):
+    class NoMoveSprite(FakeSprite):
+        def play(self, category, *, resume=False, remember=True):
+            self.played.append(category)
+            self.resume_flags.append(resume)
+            self.remember_flags.append(remember)
+            return category != "move-left"
+
+    b, sp, clock = make(sprite=NoMoveSprite(), direction="left")
+    b.force_wander_chance(1.0)
+    clock.adv(seconds=180)
+    for _ in range(10):
+        b.tick(clock())
+    assert sp.played.count("move-left") == 1 and b.state == "IDLE"
+    clock.adv(seconds=180)
+    b.tick(clock())
+    assert sp.played.count("move-left") == 2
+
+
+def test_stale_idle_move_finished_ignored_after_other_state_took_over(qapp):
+    b, sp, clock = make(direction="left")
+    b.force_wander_chance(1.0)
+    clock.adv(seconds=180)
+    b.tick(clock())
+    assert b.state == "MOVE_LEFT"
+    b.request("eat", PRIORITY_MODULE)
+    b.on_idle_move_finished()
+    assert b.state == "EAT"
+
+
+def test_auto_move_does_not_reset_user_inactivity_or_delay_sleep(qapp):
+    b, sp, clock = make(direction="left")
+    b.force_wander_chance(1.0)
+    original_activity = b._last_user_activity
+    clock.adv(seconds=180)
+    b.tick(clock())
+    assert b.state == "MOVE_LEFT"
+    assert b._last_user_activity == original_activity
+    b.on_idle_move_finished()
+    clock.adv(seconds=1620)
+    b.tick(clock())
+    assert b.state == "SLEEP"
+
+
+def test_due_sleep_interrupts_a_move_that_is_still_in_progress(qapp):
+    """横穿跨过 1800 秒那一刻也要直接入睡，不能等走到边缘。"""
+    b, sp, clock = make(direction="left")
+    b.force_wander_chance(1.0)
+    clock.adv(seconds=180)
+    b.tick(clock())
+    assert b.state == "MOVE_LEFT"
+    clock.adv(seconds=1620)
+    b.tick(clock())
+    assert b.state == "SLEEP" and sp.played[-1] == "sleep"
+
+
+def test_finished_idle_move_does_not_push_back_the_auto_walk_timer(qapp):
+    """每 180 秒横穿一次不能不断重置小动作计时，否则随机走动永远轮不到。"""
+    b, sp, clock = make(direction="left")
+    b.force_wander_chance(1.0)
+    walk_at = clock() + timedelta(seconds=2)
+    b._next_auto_at = walk_at
+    clock.adv(seconds=180)
+    b.tick(clock())
+    assert b.state == "MOVE_LEFT"
+    b.on_idle_move_finished()
+    assert b._next_auto_at == walk_at
+
+    clock.adv(seconds=2)
+    b.tick(clock())
+    assert b.state == "WANDER"

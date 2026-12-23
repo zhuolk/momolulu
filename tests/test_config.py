@@ -14,7 +14,13 @@ def test_defaults_match_spec():
         "economy",
     }
     assert DEFAULTS["modules"]["meal_reminder"]["times"] == ["12:00", "18:30"]
-    assert DEFAULTS["pet"]["state_intervals"] == {"idle_to_wander": [3300, 3900], "idle_to_sleep": 900}
+    assert DEFAULTS["pet"]["state_intervals"] == {
+        "idle_to_wander": [3300, 3900],
+        "idle_to_move": 180,
+        "idle_to_sleep": 1800,
+    }
+    assert DEFAULTS["pet"]["idle_move_chance"] == 1.0
+    assert DEFAULTS["pet"]["birthday"] == "12-23"
     assert DEFAULTS["modules"]["health_reminder"]["enabled"] is True
     assert DEFAULTS["modules"]["pomodoro"]["enabled"] is False
     assert DEFAULTS["modules"]["vitals"]["enabled"] is True
@@ -66,7 +72,7 @@ def test_validate_fixes_invalid_types_and_negatives():
                        "meal_reminder": {"times": "12:00"}, "health_reminder": {}, "hourly_chime": {}}}
     out = validate(cfg)
     assert out["pet"]["scale"] == DEFAULTS["pet"]["scale"]
-    assert out["pet"]["state_intervals"]["idle_to_sleep"] == 900
+    assert out["pet"]["state_intervals"]["idle_to_sleep"] == 1800
     assert out["modules"]["pomodoro"] == {"enabled": False, "focus_min": 25, "break_min": 5}
     assert out["modules"]["meal_reminder"]["times"] == ["12:00", "18:30"]
 
@@ -97,23 +103,42 @@ def test_save_load_roundtrip_and_no_temp_left(tmp_path):
 
 
 def test_load_migrates_old_default_interval(tmp_path):
-    """v1 配置里仍停留在旧默认值的待机间隔，载入时跟着新默认值走（约 1 小时）。"""
+    """v1 仍停留在旧默认值的待机间隔和入睡时长，载入时一起跟着新默认值走。"""
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"version": 1, "pet": {"state_intervals": {
         "idle_to_wander": [30, 120], "idle_to_sleep": 900}}}, ensure_ascii=False))
     cfg = load_config(p)
     assert cfg["pet"]["state_intervals"]["idle_to_wander"] == [3300, 3900]
+    assert cfg["pet"]["state_intervals"]["idle_to_sleep"] == 1800
     assert cfg["version"] == DEFAULTS["version"]
 
 
 def test_load_migration_keeps_user_custom_interval(tmp_path):
-    """用户自己调过的待机间隔不受迁移影响，只把版本号升上去。"""
+    """迁移只改旧默认值：用户调过的待机间隔保留，没调过的入睡时长仍更新。"""
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"version": 1, "pet": {"state_intervals": {
         "idle_to_wander": [60, 300], "idle_to_sleep": 900}}}, ensure_ascii=False))
     cfg = load_config(p)
     assert cfg["pet"]["state_intervals"]["idle_to_wander"] == [60, 300]
+    assert cfg["pet"]["state_intervals"]["idle_to_sleep"] == 1800
     assert cfg["version"] == DEFAULTS["version"]
+
+
+def test_v2_migration_updates_default_sleep_but_keeps_custom_sleep(tmp_path):
+    old = tmp_path / "old.json"
+    old.write_text(json.dumps({"version": 2, "pet": {"state_intervals": {
+        "idle_to_sleep": 900}}}, ensure_ascii=False))
+    cfg = load_config(old)
+    assert cfg["pet"]["state_intervals"]["idle_to_sleep"] == 1800
+    assert cfg["pet"]["state_intervals"]["idle_to_move"] == 180
+    assert cfg["pet"]["idle_move_chance"] == 1.0
+    assert cfg["pet"]["birthday"] == "12-23"
+    assert cfg["version"] == DEFAULTS["version"]
+
+    custom = tmp_path / "custom.json"
+    custom.write_text(json.dumps({"version": 2, "pet": {"state_intervals": {
+        "idle_to_sleep": 1200}}}, ensure_ascii=False))
+    assert load_config(custom)["pet"]["state_intervals"]["idle_to_sleep"] == 1200
 
 
 def test_migration_runs_only_once(tmp_path):
@@ -121,7 +146,44 @@ def test_migration_runs_only_once(tmp_path):
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"version": DEFAULTS["version"], "pet": {"state_intervals": {
         "idle_to_wander": [30, 120], "idle_to_sleep": 900}}}, ensure_ascii=False))
-    assert load_config(p)["pet"]["state_intervals"]["idle_to_wander"] == [30, 120]
+    cfg = load_config(p)
+    assert cfg["pet"]["state_intervals"]["idle_to_wander"] == [30, 120]
+    assert cfg["pet"]["state_intervals"]["idle_to_sleep"] == 900
+
+
+def test_configurable_move_and_sleep_intervals_and_chance():
+    cfg = json.loads(json.dumps(DEFAULTS))
+    cfg["pet"]["state_intervals"].update({"idle_to_move": 7, "idle_to_sleep": 42})
+    cfg["pet"]["idle_move_chance"] = 0
+    out = validate(cfg)
+    assert out["pet"]["state_intervals"]["idle_to_move"] == 7
+    assert out["pet"]["state_intervals"]["idle_to_sleep"] == 42
+    assert out["pet"]["idle_move_chance"] == 0
+
+    for value, expected in ((0, 0), (0.25, 0.25), (1, 1), (1.0, 1.0)):
+        cfg = json.loads(json.dumps(DEFAULTS))
+        cfg["pet"]["idle_move_chance"] = value
+        assert validate(cfg)["pet"]["idle_move_chance"] == expected
+    for bad in (-0.01, 1.01, True, "1", None):
+        cfg = json.loads(json.dumps(DEFAULTS))
+        cfg["pet"]["idle_move_chance"] = bad
+        assert validate(cfg)["pet"]["idle_move_chance"] == 1.0
+
+    for bad in (0, -1, 1.5, "180", True):
+        cfg = json.loads(json.dumps(DEFAULTS))
+        cfg["pet"]["state_intervals"]["idle_to_move"] = bad
+        assert validate(cfg)["pet"]["state_intervals"]["idle_to_move"] == 180
+
+
+def test_configurable_birthday_accepts_real_month_days_only():
+    for value in ("01-01", "02-29", "12-31"):
+        cfg = json.loads(json.dumps(DEFAULTS))
+        cfg["pet"]["birthday"] = value
+        assert validate(cfg)["pet"]["birthday"] == value
+    for bad in ("02-30", "13-01", "00-10", "1-2", "12/23", "1223", "", 1223, None):
+        cfg = json.loads(json.dumps(DEFAULTS))
+        cfg["pet"]["birthday"] = bad
+        assert validate(cfg)["pet"]["birthday"] == "12-23"
 
 
 def test_get_dotted():

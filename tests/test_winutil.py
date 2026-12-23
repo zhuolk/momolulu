@@ -1,4 +1,5 @@
 import uuid
+import ctypes
 
 from pet import winutil
 from pet.winutil import acquire_single_instance, rect_covers, should_hide_pet
@@ -52,3 +53,34 @@ def test_guard_failure_allows_start(monkeypatch):
 
     monkeypatch.setattr(winutil, "_kernel32_lib", boom)
     assert acquire_single_instance(_unique_mutex()) is True
+
+
+def test_wtsinfoex_decodes_session_flags_not_connect_state():
+    info = winutil._WTSINFOEXW()
+    info.Level = 1
+    info.Data.WTSInfoExLevel1.SessionState = 0
+    info.Data.WTSInfoExLevel1.SessionFlags = 1
+    assert winutil._decode_wtsinfoex_flags(ctypes.addressof(info)) == 1
+
+    info.Data.WTSInfoExLevel1.SessionFlags = 0
+    assert winutil._decode_wtsinfoex_flags(ctypes.addressof(info)) == 0
+
+
+def test_wtsinfoex_rejects_unknown_level():
+    info = winutil._WTSINFOEXW()
+    info.Level = 2
+    info.Data.WTSInfoExLevel1.SessionFlags = 1
+    assert winutil._decode_wtsinfoex_flags(ctypes.addressof(info)) is None
+
+
+def test_session_state_mapping():
+    assert winutil._lock_state_from_wts_flags(0) is True
+    assert winutil._lock_state_from_wts_flags(1) is False
+    assert winutil._lock_state_from_wts_flags(0xFFFFFFFF) is None
+    assert winutil._lock_state_from_wts_flags(2) is None
+    assert winutil._lock_state_from_wts_flags(None) is None
+
+
+def test_lock_query_returns_none_when_wtsapi_unavailable(monkeypatch):
+    monkeypatch.setattr(winutil, "_wtsapi32_lib", lambda: None)
+    assert winutil.is_session_locked() is None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+from ctypes import wintypes
 
 _SM_CXSCREEN = 0
 _SM_CYSCREEN = 1
@@ -83,6 +84,122 @@ def is_foreground_fullscreen(tolerance: int = 2) -> bool:
         return rect_covers(win, screen, tolerance)
     except Exception:
         return False
+
+
+# ---------------------------------------------------------------- 当前会话是否锁屏
+
+_WTS_CURRENT_SESSION = 0xFFFFFFFF
+_WTS_SESSION_INFO_EX = 25
+_WTSINFOEX_LEVEL1 = 1
+_wtsapi32 = None
+
+
+class _WTSINFOEX_LEVEL1_W(ctypes.Structure):
+    """WtsApi32.h 的 WTSINFOEX_LEVEL1_W；保留完整布局以取得原生对齐。"""
+
+    _fields_ = [
+        ("SessionId", wintypes.ULONG),
+        ("SessionState", ctypes.c_int),
+        ("SessionFlags", wintypes.LONG),
+        ("WinStationName", ctypes.c_wchar * 33),
+        ("UserName", ctypes.c_wchar * 21),
+        ("DomainName", ctypes.c_wchar * 18),
+        ("LogonTime", wintypes.LARGE_INTEGER),
+        ("ConnectTime", wintypes.LARGE_INTEGER),
+        ("DisconnectTime", wintypes.LARGE_INTEGER),
+        ("LastInputTime", wintypes.LARGE_INTEGER),
+        ("CurrentTime", wintypes.LARGE_INTEGER),
+        ("IncomingBytes", wintypes.DWORD),
+        ("OutgoingBytes", wintypes.DWORD),
+        ("IncomingFrames", wintypes.DWORD),
+        ("OutgoingFrames", wintypes.DWORD),
+        ("IncomingCompressedBytes", wintypes.DWORD),
+        ("OutgoingCompressedBytes", wintypes.DWORD),
+    ]
+
+
+class _WTSINFOEX_LEVEL_W(ctypes.Union):
+    _fields_ = [("WTSInfoExLevel1", _WTSINFOEX_LEVEL1_W)]
+
+
+class _WTSINFOEXW(ctypes.Structure):
+    _fields_ = [("Level", wintypes.DWORD), ("Data", _WTSINFOEX_LEVEL_W)]
+
+
+def _wtsapi32_lib():
+    """加载 wtsapi32 并声明函数签名（非 Windows 或加载失败返回 None）。"""
+    global _wtsapi32
+    if _wtsapi32 is not None:
+        return _wtsapi32
+    try:
+        lib = ctypes.WinDLL("wtsapi32", use_last_error=True)
+        lib.WTSQuerySessionInformationW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        lib.WTSQuerySessionInformationW.restype = wintypes.BOOL
+        lib.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+        lib.WTSFreeMemory.restype = None
+    except Exception:
+        return None
+    _wtsapi32 = lib
+    return lib
+
+
+def _decode_wtsinfoex_flags(address: int) -> int | None:
+    """从 WTSINFOEXW 内存取锁屏状态字段 SessionFlags；层级不认识时返回 None。
+
+    注意 ``SessionState`` 是 WTS_CONNECTSTATE_CLASS（当前会话通常是 WTSActive=0），
+    不能当锁屏状态用；锁屏看的是紧邻的 ``SessionFlags``。
+    """
+    info = ctypes.cast(address, ctypes.POINTER(_WTSINFOEXW)).contents
+    if info.Level != _WTSINFOEX_LEVEL1:
+        return None
+    return int(info.Data.WTSInfoExLevel1.SessionFlags)
+
+
+def _lock_state_from_wts_flags(state: int | None) -> bool | None:
+    """WTS_SESSIONSTATE_LOCK=0 表示已锁，UNLOCK=1 表示未锁，其余未知。"""
+    if state == 0:
+        return True
+    if state == 1:
+        return False
+    return None
+
+
+def is_session_locked() -> bool | None:
+    """查询当前交互式 Windows 会话是否锁屏；未知或查询失败返回 None。
+
+    这里用 ``WTSSessionInfoEx`` 的 ``SessionFlags``，只在主线程定时调用。
+    Windows 7 / Server 2008 R2 的该标志历史上有反向缺陷，不在支持范围内。
+    """
+    api = _wtsapi32_lib()
+    if api is None:
+        return None
+    buffer = ctypes.c_void_p()
+    size = wintypes.DWORD()
+    try:
+        ok = api.WTSQuerySessionInformationW(
+            None,
+            _WTS_CURRENT_SESSION,
+            _WTS_SESSION_INFO_EX,
+            ctypes.byref(buffer),
+            ctypes.byref(size),
+        )
+    except Exception:
+        return None
+    if not ok or not buffer.value:
+        return None
+    try:
+        state = _decode_wtsinfoex_flags(buffer.value)
+    except Exception:
+        return None
+    finally:
+        api.WTSFreeMemory(buffer)
+    return _lock_state_from_wts_flags(state)
 
 
 # ---------------------------------------------------------------- 单实例守卫

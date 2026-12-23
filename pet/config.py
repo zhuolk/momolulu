@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 DEFAULTS: dict = {
-    "version": 2,
+    "version": 3,
     "pet": {
         "scale": 0.5,
         "pos": None,
@@ -22,8 +22,11 @@ DEFAULTS: dict = {
         "hide_on_fullscreen": True,
         "state_intervals": {
             "idle_to_wander": [3300, 3900],
-            "idle_to_sleep": 900,
+            "idle_to_move": 180,
+            "idle_to_sleep": 1800,
         },
+        "idle_move_chance": 1.0,
+        "birthday": "12-23",
     },
     "modules": {
         "pomodoro": {"enabled": False, "focus_min": 25, "break_min": 5},
@@ -55,6 +58,8 @@ DEFAULTS: dict = {
 }
 
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_BIRTHDAY_RE = re.compile(r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
+_MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)  # 2 月允许 29 日
 
 
 def _is_int(value: object) -> bool:
@@ -98,6 +103,19 @@ def _valid_times(value: object) -> bool:
     )
 
 
+def _valid_birthday(value: object) -> bool:
+    """生日用 MM-DD 表示；月日要真实存在（允许 2 月 29 日）。"""
+    if not isinstance(value, str) or not _BIRTHDAY_RE.match(value):
+        return False
+    month, day = map(int, value.split("-"))
+    return day <= _MONTH_DAYS[month - 1]
+
+
+def _valid_chance(value: object) -> bool:
+    """概率允许 0 到 1（含两端），不能是布尔值等非数值。"""
+    return _is_number(value) and 0 <= float(value) <= 1
+
+
 def _valid_level(value: object) -> bool:
     """生活数值：允许 0（见底）到 100 之间的任意数。"""
     return _is_number(value) and 0 <= float(value) <= 100
@@ -114,6 +132,8 @@ _SPECIAL = {
     "pet.pos": _valid_pos,
     "pet.edge_hide": _valid_edge_hide,
     "pet.state_intervals.idle_to_wander": _valid_interval,
+    "pet.idle_move_chance": _valid_chance,
+    "pet.birthday": _valid_birthday,
     "modules.meal_reminder.times": _valid_times,
     "modules.vitals.mood": _valid_level,
     "modules.vitals.energy": _valid_level,
@@ -166,13 +186,17 @@ def _migrate(cfg: dict) -> dict:
     version = cfg.get("version")
     if _is_int(version) and version >= DEFAULTS["version"]:
         return cfg
-    # v1 → v2：待机小动作间隔由 [30, 120] 秒（约 1 分多钟）改为约 1 小时。
+    # v1/v2 → v3：只把仍停留在旧默认值的字段更新成新默认值。
+    # - 待机小动作间隔：[30, 120] 秒 → 约 1 小时；
+    # - 自动入睡：900 秒 → 1800 秒。
     pet = cfg.get("pet")
     intervals = pet.get("state_intervals") if isinstance(pet, dict) else None
     if isinstance(intervals, dict) and intervals.get("idle_to_wander") == [30, 120]:
         intervals["idle_to_wander"] = copy.deepcopy(
             DEFAULTS["pet"]["state_intervals"]["idle_to_wander"]
         )
+    if isinstance(intervals, dict) and intervals.get("idle_to_sleep") == 900:
+        intervals["idle_to_sleep"] = DEFAULTS["pet"]["state_intervals"]["idle_to_sleep"]
     cfg["version"] = DEFAULTS["version"]
     return cfg
 

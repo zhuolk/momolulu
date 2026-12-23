@@ -16,7 +16,7 @@ def test_default_structure_and_fallback_chain():
     assert set(CATEGORIES) | {"unassigned"} <= set(d["categories"]) and d["version"] == 4
     for c in CATEGORIES:
         assert FALLBACK[c][0] == c
-        if c != "stroll":  # 散步是唯一不回退的分类，单独在下面断言
+        if c not in ("stroll", "move-left", "move-right"):  # 走路/散步方向感强，不回退
             assert FALLBACK[c][-1] == "unassigned"
     assert FALLBACK["drink"] == ("drink", "eat", "idle", "unassigned")
 
@@ -29,14 +29,40 @@ def test_stroll_never_falls_back_to_other_categories(tmp_path):
     assert pick(d, "stroll", prep(tmp_path, ("lulu_001.gif",))) is None
 
 
+def test_left_and_right_moves_never_fall_back_to_other_categories(tmp_path):
+    """自动横穿只播对应方向的素材：缺了就放弃，不能借待机/其他动作原地假走。"""
+    d = default_categories()
+    d["categories"]["idle"]["files"] = ["lulu_001.gif"]
+    processed = prep(tmp_path, ("lulu_001.gif",))
+    for category in ("move-left", "move-right"):
+        assert FALLBACK[category] == (category,)
+        assert pick(d, category, processed) is None
+
+
 def test_new_categories_fall_back_to_the_closest_old_one():
     """新增分类缺素材时按语义就近降级，不要直接掉到 unassigned。"""
-    assert set(CATEGORIES) >= {"showup", "awake", "move", "think", "sport", "anxious", "confuse"}
+    assert set(CATEGORIES) >= {
+        "showup", "awake", "move-left", "move-right", "think", "sport", "anxious", "confuse",
+    }
     # `cry` / `surprise` 的触发点已下线，分类一并摘除
     assert "cry" not in CATEGORIES and "surprise" not in CATEGORIES
     assert "cry" not in FALLBACK and "surprise" not in FALLBACK
-    assert FALLBACK["move"][:2] == ("move", "walk")
+    assert "move" not in CATEGORIES and "move" not in FALLBACK
     assert FALLBACK["anxious"][:2] == ("anxious", "angry")
+
+
+def test_load_categories_drops_removed_move_category(tmp_path):
+    """旧索引里的笼统 move 已拆成左右两个分类，载入后不能把它重新补回来。"""
+    d = default_categories()
+    d["categories"]["move"] = {"files": ["lulu_019.gif"], "track": "auto"}
+    d["categories"]["move-left"]["files"] = ["lulu_014.gif"]
+    d["categories"]["move-right"]["files"] = ["lulu_019.gif"]
+    p = tmp_path / "categories.json"
+    save_categories(p, d)
+    loaded = load_categories(p)
+    assert "move" not in loaded["categories"]
+    assert loaded["categories"]["move-left"]["files"] == ["lulu_014.gif"]
+    assert loaded["categories"]["move-right"]["files"] == ["lulu_019.gif"]
 
 
 def test_load_missing_corrupt_or_wrong_shape_returns_default(tmp_path):
@@ -224,6 +250,16 @@ def test_shipped_sleep_assets_are_enabled():
     data = load_categories(cats)
     assert enabled_of(data, "lulu_037.gif") is True
     assert enabled_of(data, "lulu_038.gif") is True
+
+
+def test_shipped_idle_move_assets_have_both_directions():
+    """待机自动横穿要能往左右两边走，旧笼统 move 分类不能再出现。"""
+    root = Path(__file__).resolve().parents[1] / "assets"
+    data = load_categories(root / "categories.json")
+    assert "move" not in data["categories"]
+    for category in ("move-left", "move-right"):
+        assert data["categories"][category]["files"]
+        assert pick(data, category, root / "processed") is not None
 
 
 def test_pick_scan_fallback_also_skips_disabled(tmp_path):

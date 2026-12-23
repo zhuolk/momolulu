@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import QApplication
 
 import main as pet_main
 from main import PetApp
-from pet.behavior import PRIORITY_AUTO, PRIORITY_MODULE, STROLL, WANDER
+from pet.behavior import MOVE_LEFT, PRIORITY_AUTO, PRIORITY_MODULE, STROLL, WANDER
 from pet.catalog import default_categories, load_categories, save_categories
 from pet.config import DEFAULTS, load_config, save_config
 from pet.stroll import STROLL_SPEED_PX
@@ -55,6 +55,109 @@ def test_app_starts_without_assets(qapp, tmp_path):
     app = PetApp(root=tmp_path)
     QTimer.singleShot(200, app.shutdown)
     assert app.run() == 0
+
+
+def test_session_lock_sleeps_when_idle_after_three_minutes_and_unlock_keeps_sleeping(
+    qapp, tmp_path, monkeypatch
+):
+    """真实宿主接线：待机时锁屏满 3 分钟才入睡，解锁不自动叫醒。"""
+    root = build_root(tmp_path)
+    data = load_categories(root / "assets" / "categories.json")
+    data["categories"]["sleep"]["files"] = ["lulu_001.gif"]
+    data["categories"]["awake"]["files"] = ["lulu_002.gif"]
+    save_categories(root / "assets" / "categories.json", data)
+    locked = [False]
+    monkeypatch.setattr(pet_main, "is_session_locked", lambda: locked[0])
+    app = PetApp(root=root)
+    try:
+        app.behavior.tick(datetime.now() + timedelta(seconds=9))  # 开场动画收尾
+        assert app.behavior.state == "IDLE"
+        now = [app.clock()]
+        app.clock = lambda: now[0]
+
+        app._on_module_tick()
+        assert app.behavior.state == "IDLE"
+
+        locked[0] = True
+        app._on_module_tick()
+        now[0] += timedelta(seconds=179)
+        app._on_module_tick()
+        assert app.behavior.state == "IDLE"
+
+        now[0] += timedelta(seconds=1)
+        app._on_module_tick()
+        assert app.behavior.state == "SLEEP"
+        assert app.modules["vitals"]._sleeping is True
+
+        now[0] += timedelta(seconds=1)
+        app._on_module_tick()
+        assert app.behavior.state == "SLEEP"
+
+        locked[0] = False
+        app._on_module_tick()
+        assert app.behavior.state == "SLEEP"
+        assert app.modules["vitals"]._sleeping is True
+
+        # 手动叫醒仍然有效，只是解锁不再替用户点这一下。
+        app.behavior.wake()
+        assert app.behavior.state == "AWAKE"
+        assert app.modules["vitals"]._sleeping is False
+    finally:
+        app.shutdown()
+
+
+def test_session_lock_does_not_interrupt_work(qapp, tmp_path, monkeypatch):
+    """上班不是待机状态：锁屏再久也不能把正在打工的噜噜哄睡。"""
+    locked = [False]
+    monkeypatch.setattr(pet_main, "is_session_locked", lambda: locked[0])
+    app = PetApp(root=build_root(tmp_path))
+    try:
+        app.behavior.tick(datetime.now() + timedelta(seconds=9))  # 开场动画收尾
+        app._toggle_work(True)
+        assert app.behavior.state == "WORK"
+
+        now = app.clock()
+        app.clock = lambda: now
+        app._on_module_tick()
+        locked[0] = True
+        app._on_module_tick()
+        app.clock = lambda: now + timedelta(seconds=180)
+        app._on_module_tick()
+
+        assert app.behavior.state == "WORK"
+        assert app.modules["economy"].working is True
+        assert app.modules["vitals"]._sleeping is False
+    finally:
+        app.shutdown()
+
+
+def test_session_lock_does_not_change_already_sleeping_pet(
+    qapp, tmp_path, monkeypatch
+):
+    """已经睡着（或正在哄睡）的噜噜不归锁屏管，解锁也不改变它的状态。"""
+    locked = [False]
+    monkeypatch.setattr(pet_main, "is_session_locked", lambda: locked[0])
+    app = PetApp(root=build_root(tmp_path))
+    try:
+        app.behavior.tick(datetime.now() + timedelta(seconds=9))  # 开场动画收尾
+        assert app.behavior.request("sleep", PRIORITY_MODULE, once=False) is True
+        assert app.behavior.state == "SLEEP"
+
+        now = app.clock()
+        app.clock = lambda: now
+        app._on_module_tick()
+        locked[0] = True
+        app._on_module_tick()
+        app.clock = lambda: now + timedelta(seconds=180)
+        app._on_module_tick()
+        assert app.behavior.state == "SLEEP"
+
+        locked[0] = False
+        app._on_module_tick()
+        assert app.behavior.state == "SLEEP"
+        assert app.modules["vitals"]._sleeping is True
+    finally:
+        app.shutdown()
 
 
 def test_shutdown_is_reentrant(qapp, tmp_path):
@@ -138,6 +241,43 @@ def test_stroll_from_menu_walks_along_work_area_edge(qapp, tmp_path):
     app.shutdown()
 
 
+def test_idle_move_walks_to_work_area_edge_and_restores_orientation(qapp, tmp_path):
+    """真实应用接线：到点横穿到工作区左缘，越走越拢，结束后回待机并取消镜像。"""
+    root = build_root(tmp_path)
+    data = load_categories(root / "assets" / "categories.json")
+    for category in ("move-left", "move-right"):
+        data["categories"][category]["files"] = ["lulu_001.gif"]
+    save_categories(root / "assets" / "categories.json", data)
+
+    app = PetApp(root=root)
+    try:
+        app.behavior._to_idle()
+        area = QApplication.primaryScreen().availableGeometry()
+        start_x = area.x() + area.width() // 2 + 100
+        start_y = area.y() + 80
+        app.sprite.move_to(start_x, start_y)
+        app.behavior.force_wander_chance(1.0)
+        # 本文件的自动日期夹具会把 PetApp 心跳看到的日期固定在 2025 年。
+        app.behavior._idle_move_due = pet_main.datetime.now() - timedelta(seconds=1)
+
+        app._on_tick()
+        assert app.behavior.state == MOVE_LEFT
+        assert app.idle_mover.active is True
+        assert app.sprite._flipped is True
+        assert app.sprite.x() < start_x and app.sprite.y() == start_y
+
+        for _ in range(1000):
+            app._on_tick()
+            if app.behavior.state == "IDLE":
+                break
+        assert app.behavior.state == "IDLE"
+        assert app.idle_mover.active is False
+        assert app.sprite.x() == area.x() and app.sprite.y() == start_y
+        assert app.sprite._flipped is False
+    finally:
+        app.shutdown()
+
+
 def test_leaving_edge_hide_plays_showup_again(qapp, tmp_path):
     """从贴边隐藏里露面时再播一次 `showup`；缩回桔子条不算露面。"""
     app = PetApp(root=build_root(tmp_path))
@@ -210,6 +350,7 @@ def test_dec_23_birthday_plays_once_after_showup_then_returns_to_idle(
     _freeze_start_date(monkeypatch, 12, 23)
     app = PetApp(root=_birthday_root(tmp_path))
     try:
+        assert app.toast.isVisible() is False  # 启动不再弹文字祝福
         assert app.behavior.state == "SHOWUP"
         assert app.behavior._idle_category == "idle"
 
@@ -433,6 +574,31 @@ def test_click_interruption_resumes_the_same_idle_movie(qapp, tmp_path, monkeypa
         app.shutdown()
 
 
+def test_long_interruption_returns_to_a_fresh_idle_movie(qapp, tmp_path, monkeypatch):
+    """真实待机经过超窗长打断后，应重新随机到另一张，而不是恢复最初的素材。"""
+    app = PetApp(root=build_root(tmp_path))
+    try:
+        clock = [datetime.now()]
+        app.behavior._clock = lambda: clock[0]
+        app.behavior.tick(clock[0] + timedelta(seconds=9))
+        assert app.behavior.state == "IDLE"
+        original = Path(app.sprite.current_movie().fileName()).name
+        assert original in {"lulu_001.gif", "lulu_002.gif"}
+        other = "lulu_002.gif" if original == "lulu_001.gif" else "lulu_001.gif"
+
+        def fake_pick(data, category, processed_dir, track=None, rng=None, preferred=None):
+            return processed_dir / (preferred or other)
+
+        monkeypatch.setattr("pet.sprite.pick", fake_pick)
+        assert app.behavior.request("birthday", PRIORITY_MODULE, once=True, max_ms=60000)
+        clock[0] += timedelta(seconds=62)
+        app.behavior.tick(clock[0])
+        assert app.behavior.state == "IDLE"
+        assert Path(app.sprite.current_movie().fileName()).name == other
+    finally:
+        app.shutdown()
+
+
 def test_module_notify_still_toasts(qapp, tmp_path):
     """保留的那条路径：模块到点提醒照旧冒泡。"""
     app = PetApp(root=build_root(tmp_path))
@@ -443,6 +609,68 @@ def test_module_notify_still_toasts(qapp, tmp_path):
 
 
 # ---------------------------------------------------------------- 生活系统接线
+
+
+def test_life_actions_do_not_show_toasts(qapp, tmp_path, monkeypatch):
+    """上下班、搬砖、入睡与喂食保留动作和数值变化，但不再弹文字气泡。"""
+    root = build_root(tmp_path)
+    cfg = load_config(root / "config.json")
+    cfg["modules"]["economy"]["coins"] = 100
+    cfg["modules"]["vitals"].update({"mood": 50, "satiety": 50})
+    save_config(root / "config.json", cfg)
+    app = PetApp(root=root)
+    shown = []
+    monkeypatch.setattr(app.toast, "show_message", lambda text, *a, **kw: shown.append(text))
+    handlers = app._menu_handlers()
+
+    handlers["soothe"]()
+    assert app.behavior.state == "SLEEP_PENDING"
+    handlers["soothe"]()
+    handlers["toggle_work"](True)
+    handlers["toggle_work"](False)
+    handlers["toggle_bricklay"](True)
+    handlers["toggle_bricklay"](False)
+    handlers["buy_food"]("hamburger")
+
+    assert shown == []
+    assert app.modules["economy"].coins == 70
+    assert app.modules["vitals"].satiety == 80
+    app.shutdown()
+
+
+def test_buy_food_without_coins_does_not_show_toast(qapp, tmp_path, monkeypatch):
+    app = PetApp(root=build_root(tmp_path))
+    shown = []
+    monkeypatch.setattr(app.toast, "show_message", lambda text, *a, **kw: shown.append(text))
+
+    app._menu_handlers()["buy_food"]("watermelon")
+
+    assert shown == []
+    app.shutdown()
+
+
+def test_low_vitals_does_not_toast_but_still_animates(qapp, tmp_path, monkeypatch):
+    root = build_root(tmp_path)
+    cfg = load_config(root / "config.json")
+    cfg["modules"]["vitals"]["mood"] = 9
+    save_config(root / "config.json", cfg)
+    app = PetApp(root=root)
+    shown, requested = [], []
+    original_request = app.behavior.request
+
+    def record_request(category, *args, **kwargs):
+        requested.append(category)
+        return original_request(category, *args, **kwargs)
+
+    monkeypatch.setattr(app.toast, "show_message", lambda text, *a, **kw: shown.append(text))
+    monkeypatch.setattr(app.behavior, "request", record_request)
+
+    app.modules["vitals"].tick(datetime.now() + timedelta(seconds=1))
+
+    assert shown == []
+    assert "unhappy-idle" in requested
+    assert app.behavior.state == "UNHAPPY-IDLE"
+    app.shutdown()
 
 
 def test_status_line_combines_vitals_and_coins(qapp, tmp_path):
@@ -511,10 +739,36 @@ def test_bubble_effect_respects_work_and_stops_on_drag(qapp, tmp_path):
 
 def test_soothe_puts_the_pet_to_sleep(qapp, tmp_path):
     app = PetApp(root=build_root(tmp_path))
-    app._menu_handlers()["soothe"]()
-    assert app.behavior.state == "SLEEP"
-    assert app.modules["vitals"]._sleeping is True  # 睡着时活力改为回升
-    app.shutdown()
+    try:
+        handlers = app._menu_handlers()
+        handlers["soothe"]()
+        assert app.behavior.state == "SLEEP_PENDING"
+        assert app.modules["vitals"]._sleeping is False
+
+        app.behavior.on_play_finished("sleep1")
+        started = app.behavior._clock()
+        app.behavior.tick(started + timedelta(seconds=59))
+        assert app.behavior.state == "SLEEP_PENDING"
+        assert app.modules["vitals"]._sleeping is False
+
+        app.behavior.tick(started + timedelta(seconds=60))
+        assert app.behavior.state == "SLEEP"
+        assert app.modules["vitals"]._sleeping is True  # 正式睡着后活力才回升
+    finally:
+        app.shutdown()
+
+
+def test_second_soothe_click_cancels_pending_sleep(qapp, tmp_path):
+    app = PetApp(root=build_root(tmp_path))
+    try:
+        handlers = app._menu_handlers()
+        handlers["soothe"]()
+        handlers["soothe"]()
+        assert app.behavior.state == "IDLE"
+        assert app.modules["vitals"]._sleeping is False
+        assert app._activity() is None
+    finally:
+        app.shutdown()
 
 
 def test_activity_locks_block_side_effects_and_release(qapp, tmp_path, monkeypatch):

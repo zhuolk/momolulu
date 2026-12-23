@@ -15,11 +15,13 @@ class ModuleContext:
         set_tray_text: Callable[[str], None],
         config: dict,
         save: Callable[[], None],
+        animate: Callable[[str, int], None] | None = None,
     ):
         self._notify = notify
         self._set_tray_text = set_tray_text
         self._config = config
         self._save = save
+        self._animate_request = animate
 
     @property
     def config(self) -> dict:
@@ -29,6 +31,11 @@ class ModuleContext:
     def notify(self, text: str, category: str = "happy", duration_ms: int = 6000) -> None:
         """弹气泡提示；`category` 决定用哪类素材呈现（如 `eat` / `drink`）。"""
         self._notify(text, category, duration_ms)
+
+    def animate(self, category: str, duration_ms: int = 6000) -> None:
+        """只播表情动画、不说文字；`category` 决定播哪类素材。"""
+        if self._animate_request is not None:
+            self._animate_request(category, duration_ms)
 
     def set_tray_text(self, text: str) -> None:
         """更新托盘悬停文本。"""

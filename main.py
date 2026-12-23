@@ -22,10 +22,21 @@ from modules.base import ModuleContext, build_modules
 from modules.economy import FOOD_BY_KEY, FOODS  # noqa: F401 - 导入即把 Economy 注册进 MODULE_CLASSES
 from modules.pomodoro import FOCUS  # noqa: F401 - 导入即把 Pomodoro 注册进 MODULE_CLASSES
 from pet.autostart import default_command, set_enabled, sync
-from pet.behavior import PRIORITY_MODULE, SLEEP, STROLL, WANDER, Behavior
+from pet.behavior import (
+    MOVE_LEFT,
+    MOVE_RIGHT,
+    PRIORITY_MODULE,
+    SLEEP,
+    SLEEP_PENDING,
+    STROLL,
+    WANDER,
+    Behavior,
+)
 from pet.catalog import load_categories, pick
 from pet.config import load_config, save_config
 from pet.edge_hide import EdgeHider
+from pet.idle_move import IdleMover, direction_for
+from pet.lock_sleep import LockSleepTracker
 from pet.sprite import Sprite
 from pet.stroll import Stroller
 from pet.tray import Tray, ensure_tray_icon
@@ -33,7 +44,12 @@ from pet.update_runner import AssetUpdateThread, ProgramUpdateThread, UpdateChec
 from pet.updater import LATEST_URL
 from pet.version import VERSION
 from pet.wander import Wanderer
-from pet.winutil import acquire_single_instance, is_foreground_fullscreen, should_hide_pet
+from pet.winutil import (
+    acquire_single_instance,
+    is_foreground_fullscreen,
+    is_session_locked,
+    should_hide_pet,
+)
 from ui.bubbles import BubbleOverlay
 from ui.menu import MenuState, build_menu
 from ui.settings_dialog import SettingsDialog
@@ -134,13 +150,21 @@ class PetApp:
         self.app = app
 
         self.sprite = Sprite(self.catalog, self.processed_dir, self.config)
-        self.behavior = Behavior(self.sprite, self.config)
+        self.behavior = Behavior(
+            self.sprite, self.config, idle_move_direction=self._idle_move_direction
+        )
         self.edge_hider = EdgeHider(self.sprite, self.config, self._screens)
         self.wanderer = Wanderer(self.sprite, self._screens)
         self.stroller = Stroller(
             self.sprite,
             self._screens,
             on_finished=self.behavior.on_stroll_finished,
+            bounds_provider=self._work_areas,
+        )
+        self.idle_mover = IdleMover(
+            self.sprite,
+            self._screens,
+            on_finished=self.behavior.on_idle_move_finished,
             bounds_provider=self._work_areas,
         )
         self.toast = Toast()
@@ -172,6 +196,7 @@ class PetApp:
         self._drag_active = False
         self._hidden_by_fullscreen = False
         self._idle_category = "idle"
+        self._lock_sleep = LockSleepTracker()
         self._after_meal = False
         self._startup_birthday_pending = False
         self._startup_christmas_pending = False
@@ -358,7 +383,7 @@ class PetApp:
         if economy is not None and economy.earning:
             return "work"
         state = self.behavior.state
-        if state == SLEEP:
+        if state in (SLEEP, SLEEP_PENDING):
             return "sleep"
         if state in (STROLL, "BUBBLE", "MUSIC", "SING"):
             return "play"
@@ -409,13 +434,11 @@ class PetApp:
             return
         if on:
             economy.start_work()
-            self._show_toast("噜噜去上班啦，努力赚噜噜币～")
         else:
             economy.stop_work()
             pomodoro = self.modules.get("pomodoro")
             if pomodoro and pomodoro.enabled and pomodoro.running and pomodoro.phase == FOCUS:
                 pomodoro.toggle()  # 专注联动的班次随下班一起暂停
-            self._show_toast("噜噜下班啦，辛苦咯～")
         self._sync_life()
 
     def _toggle_bricklay(self, on: bool) -> None:
@@ -425,18 +448,16 @@ class PetApp:
             return
         if on:
             economy.start_bricklay()
-            self._show_toast("噜噜去搬砖啦，出力换噜噜币～")
         else:
             economy.stop_bricklay()
-            self._show_toast("噜噜搬完砖，歇一会儿～")
         self._sync_life()
 
     def _soothe(self) -> None:
         """睡觉是一级开关，再点一次叫醒。"""
         if self._activity() == "sleep":
             self.behavior.wake()
-        elif not self._activity() and self.behavior.sleep():
-            self._show_toast("拍拍噜噜，乖乖睡觉～")
+        elif not self._activity():
+            self.behavior.sleep()
 
     def _buy_food(self, key: str) -> None:
         """干饭：余额足够且能开始吃饭才扣款、补数值。"""
@@ -447,14 +468,12 @@ class PetApp:
             return
         _, label, price, satiety, mood = food
         if economy.coins < price:
-            self._show_toast("噜噜币不够啦，先去上班赚一点吧～")
             return
         if not self.behavior.request(key, PRIORITY_MODULE, max_ms=_TOAST_MS):
             return
         economy.spend(price)
         self._after_meal = random.random() < _SHIT_CHANCE
         vitals.feed(satiety=satiety, mood=mood)
-        self._show_toast(f"噜噜吃了{label}，好满足～")
         self._sync_life()
 
     def _start_shit(self) -> None:
@@ -510,7 +529,21 @@ class PetApp:
             self.stroller.tick()
         else:  # 走完一圈或被拖拽/其他行为抢走：停下并恢复直立
             self.stroller.stop()
+        if state in (MOVE_LEFT, MOVE_RIGHT):
+            if not self.idle_mover.active:
+                direction = self._idle_move_direction()
+                if direction is None or not self.idle_mover.start(direction):
+                    self.behavior.on_idle_move_finished()
+            self.idle_mover.tick()
+        else:  # 被拖拽/其他行为抢走或已到边缘：停下自动横穿
+            self.idle_mover.stop()
         self.wanderer.tick(state == WANDER)
+
+    def _idle_move_direction(self) -> str | None:
+        """自动横穿方向；贴边隐藏时不走。"""
+        if self.edge_hider.is_hidden:
+            return None
+        return direction_for(self.sprite, self._screens(), self._work_areas())
 
     # ------------------------------------------------------------ 全屏隐藏与多屏
 
@@ -574,16 +607,10 @@ class PetApp:
         """启动后第一次露面：播一次 `showup`。"""
         self.behavior.play_showup()
 
-    def _celebrate_birthday(self) -> None:
-        """12 月 23 日生日当天：启动时显示生日祝福气泡。"""
-        today = self.clock()
-        if (today.month, today.day) == (12, 23):
-            self._show_toast("噜噜生日快乐～今天也要开开心心")
-
     def _schedule_startup_birthday(self) -> None:
-        """12 月 23 日启动：开场动画结束后播 1 分钟 `birthday`，之后回待机。"""
+        """生日当天启动：开场动画结束后播 1 分钟 `birthday`，之后回待机。"""
         today = self.clock()
-        if (today.month, today.day) != (12, 23):
+        if not self._is_birthday(today):
             return
         self._startup_birthday_pending = True
         if self.behavior.state != "SHOWUP":  # 开场动画没能播放：直接进生日片段
@@ -619,6 +646,7 @@ class PetApp:
             self._set_tray_text,
             self.config,
             self._save_config,
+            self._module_animate,
         )
         self.modules = build_modules(ctx)
         self._sync_life()  # 先摆好初始状态（待机素材 / 托盘提示）
@@ -627,11 +655,8 @@ class PetApp:
     def _save_config(self) -> None:
         save_config(self.config_path, self.config)
 
-    def _module_notify(
-        self, text: str, category: str = "happy", duration_ms: int = _TOAST_MS
-    ) -> None:
-        """模块通知：弹气泡 + 让噜噜播对应分类的动图（缺素材时退一级）。"""
-        self._show_toast(text, duration_ms=duration_ms)
+    def _module_animate(self, category: str, duration_ms: int = _TOAST_MS) -> None:
+        """让噜噜播对应分类的动图（缺素材时退一级），不弹文字气泡。"""
         if self._activity():
             return
         if self.behavior.request(category, PRIORITY_MODULE, once=True, max_ms=duration_ms):
@@ -640,23 +665,39 @@ class PetApp:
         if fallback:
             self.behavior.request(fallback, PRIORITY_MODULE, once=True, max_ms=duration_ms)
 
+    def _module_notify(
+        self, text: str, category: str = "happy", duration_ms: int = _TOAST_MS
+    ) -> None:
+        """带文字的模块提醒：弹气泡并让噜噜播对应分类的动图。"""
+        self._show_toast(text, duration_ms=duration_ms)
+        self._module_animate(category, duration_ms)
+
     def _set_tray_text(self, text: str) -> None:
         if getattr(self, "tray", None) is not None:
             self.tray.set_tooltip(text)
 
     def _on_module_tick(self) -> None:
         now = self.clock()
+        self._poll_lock_sleep(now)
         for module in self.modules.values():
             if module.enabled:
                 module.tick(now)
         self._sync_life()
         self._maybe_birthday_sing(now)
 
+    def _poll_lock_sleep(self, now: datetime) -> None:
+        """仅普通待机时，连续锁屏满三分钟自动进入睡眠；解锁不自动叫醒。"""
+        if not self._lock_sleep.poll(now, is_session_locked()):
+            return
+        if self.behavior.state != "IDLE":
+            return
+        self.behavior.request("sleep", PRIORITY_MODULE, once=False)
+
     def _maybe_birthday_sing(self, now: datetime | None = None) -> None:
-        """12 月 23 日生日当天：待机时每 5 分钟唱一次歌并冒泡 1 分钟。"""
+        """生日当天：待机时每 5 分钟唱一次歌并冒泡 1 分钟。"""
         if now is None:
             now = self.clock()
-        if (now.month, now.day) != (12, 23):
+        if not self._is_birthday(now):
             self._next_birthday_sing_at = None
             return
         if self._next_birthday_sing_at is None:
@@ -671,6 +712,17 @@ class PetApp:
         ):
             self._show_toast(_BIRTHDAY_SING_TEXT, duration_ms=_BIRTHDAY_SING_MS)
         self._next_birthday_sing_at = now + _BIRTHDAY_SING_INTERVAL
+
+    def _is_birthday(self, now: datetime) -> bool:
+        """按配置的 MM-DD 判断今天是否生日（默认 12-23）。"""
+        value = self.config.get("pet", {}).get("birthday", "12-23")
+        if not isinstance(value, str):
+            value = "12-23"
+        try:
+            month, day = (int(part) for part in value.split("-"))
+        except (ValueError, TypeError):
+            month, day = 12, 23
+        return (now.month, now.day) == (month, day)
 
     def _sync_life(self) -> None:
         """把番茄钟 / 打工 / 数值三方在宿主这里牵线（模块之间不互相引用）。
@@ -863,7 +915,6 @@ class PetApp:
         self._fs_timer.start()
         if not self.edge_hider.is_hidden:  # 直接以贴边隐藏形态启动时不算「露面」
             self._play_showup()
-        self._celebrate_birthday()
         self._schedule_startup_birthday()
         self._schedule_startup_christmas()
         if pick(self.catalog, "idle", self.processed_dir) is None:

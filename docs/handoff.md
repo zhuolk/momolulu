@@ -11,8 +11,8 @@
 
 - 仓库（**公开**）：<https://github.com/zhuolk/momolulu>
 - 分支：`main` —— 发布直接推 `main`，自动更新只认 `main` 上的 `update/latest.json`
-- 当前版本：`0.3.3`（唯一来源 `pet/version.py` 的 `VERSION`）
-- 测试：443 个 pytest 用例全量通过
+- 当前版本：`0.3.4`（唯一来源 `pet/version.py` 的 `VERSION`）
+- 测试：498 个 pytest 用例全量通过
 - 本地构建：PyInstaller onedir 约 119 MB；分发 zip 约 52 MB。若旧程序占用 dist，可用 `tools_cli/build.py --out <独立目录>`。
 - 已具备自动更新：启动时探测远端 `latest.json`，有新版弹窗征得同意后下载整包自替换（详见「自动更新」）
 
@@ -79,6 +79,7 @@ pet/                  核心层
   sprite.py           无边框窗口 + GIF 播放 + 拖拽/连点/穿透 + 贴边条渲染 + moved 信号
   behavior.py         行为状态机（idle/walk/stroll/sleep/eat/... 与优先级）
   wander.py           自主走动（WANDER 期间水平挪 4px/100ms，碰边缘折返 + 镜像转身）
+  idle_move.py        待机自动横穿（IDLE 到点在所在屏工作区内水平走到边缘，不改变纵坐标）
   stroll.py           绕屏散步（STROLL 期间沿工作区边缘逆时针走一圈，四角各转 90°）
   edge_hide.py        贴边隐藏（缩进屏幕外，只露 24px 桔子窄条）
   tray.py             托盘图标（固定取 lulu_008.gif）+ Qt 托盘菜单
@@ -93,7 +94,7 @@ modules/              功能模块层，统一 enable/tick/disable（见 base.py
   health_reminder.py  喝水与久坐提醒（两个独立子开关 + snooze）
   meal_reminder.py    吃饭提醒（时间点列表）
   hourly_chime.py     整点报时
-  vitals.py           生活数值：心情 / 活力 / 饱腹（按在线时间衰减，低值触发提醒）
+  vitals.py           生活数值：心情 / 活力 / 饱腹（按在线时间衰减，低值只播表情动画）
   economy.py          噜噜币与上班（按分钟进账 + 商店食物表；扣币与补数值在 main 牵线）
 ui/                   托盘菜单、设置对话框、气泡提示 toast、数值状态卡、更新弹窗
   theme.py            界面统一风格：调色板 / 圆角阴影卡片画法 / 右键菜单样式表（几处共用）
@@ -105,7 +106,7 @@ tools_cli/            开发工具（不进产物）
   gif_pipeline.py     GIF 流水线（缩放 / 抽帧 / 调色 / 体积控制）＋ 保留但不再调用的去背函数
   contact_sheet.py    生成预览接触表
   build.py            PyInstaller 打包 + 素材外置 + 打 zip + 生成 latest.json
-tests/                422 个用例（pytest，conftest 里提供 qapp fixture）
+tests/                498 个用例（pytest，conftest 里提供 qapp fixture）
 assets/               素材（外置，不打进 exe，当前 43 张 `processed/lulu_001~043.gif`）
 update/latest.json    自动更新清单（**发布源，必须入库**）
 docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词）+ superpowers 下的 spec / plan
@@ -133,29 +134,51 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
 - **待机素材恢复**：`Sprite.play(category, *, resume=False, remember=True)` 按请求分类记住上次成功加载的素材，
   `catalog.pick(..., preferred=...)` 只按现有轨道过滤结果仍把它选入候选时复用（沿用原有放宽规则）。
   `Behavior` 只在待机被短暂打断（插播、拖拽、唤醒等）后回到**同一待机分类**时传 `resume=True`：
-  恢复打断前那一张并从第一帧重播；待机素材自身自然播完接着挑下一张、首次启动、切换待机分类、
+  从**最初离开待机**起 15 秒内（`Behavior._RESUME_MAX_MS = 15000`，嵌套打断不刷新计时）
+  才恢复打断前那一张并从第一帧重播；超过 15 秒视为新场景，回待机时重新随机。
+  待机素材自身自然播完接着挑下一张、首次启动、切换待机分类、
   缩放/热更重建仍随机。被记住的素材若已删除、停用或已不在候选里，就照常随机。
-  同名待机分类的打断（如整点报时）仍随机选提醒素材，但 `remember=False` 不会覆盖待机记忆；结束后恢复原图。
+  同名待机分类的打断（如整点报时）仍随机选提醒素材，但 `remember=False` 不会覆盖待机记忆；
+  结束后仍在 15 秒窗口内则恢复原图，超窗则重新随机。
 - **是否启用由素材说了算**：`assets/categories.json` 的 `enabled` 字段（文件名 → bool）记录每张素材
   是否启用，缺省或非布尔值一律当**启用**（`catalog.enabled_of()`）。`false` 的素材：
   ① `catalog.pick()` 会把它滤掉，任何分类都不会挑中它（该分类因此可能只剩别的素材或返回 `None`）；
   ② `build.py` 打包时跳过它（不进产物 `assets/processed/`，也不进 `latest.json` 的 `assets.files`）。
   改启用标记走 `assign.py` 清单第 4 列，别手改 json。
-- **行为状态机**：待机小动作只保留 `walk`，普通待机久了也可入睡。数值低时走模块提醒，不再给动作池加权。
-  状态常量 `IDLE` / `DRAGGED` / `WANDER` / `STROLL` / `AWAKE`，分类到状态的映射见 `_STATE_NAMES`
-  （默认取分类名大写，`walk → WANDER`、`stroll → STROLL` 是特例）。几个「插播式」触发点：
+- **行为状态机**：待机小动作只保留 `walk`，普通待机久了会按概率尝试自动入睡；待机期间还另有定时自动横穿。
+  数值低时只播表情动画，不再给动作池加权。
+  状态常量 `IDLE` / `DRAGGED` / `WANDER` / `STROLL` / `MOVE_LEFT` / `MOVE_RIGHT` / `SLEEP_PENDING` / `SLEEP` / `AWAKE`，
+  分类到状态的映射见 `_STATE_NAMES`（默认取分类名大写，`walk → WANDER`、`stroll → STROLL` 是特例，
+  `sleep1` / `sleep2` 都映射为 `SLEEP_PENDING`，只有 `sleep` 映射为正式的 `SLEEP`）。几个「插播式」触发点：
   - `showup`：启动后首次露面（`main._start_ui`）与从贴边隐藏恢复（`_on_edge_hidden_changed`）
     各播一次，播完回待机。
-  - 12 月 23 日启动：开场 `showup` 播完后播 `birthday` 至多 1 分钟，到时回当前待机分类
-    （期间待机分类未变则恢复打断前那一张并从第一帧重播）；
+  - 12 月 23 日启动：开场 `showup` 播完后播 `birthday` 至多 1 分钟，不弹文字祝福，到时回当前待机分类
+    （已超过 15 秒恢复窗口，会重新随机待机素材）；
     不再把整日的默认待机分类替换为 `birthday`。当天处于 `IDLE` 时每 5 分钟触发一次 `sing`
     至多 1 分钟并冒泡「Happy Birthday to You ~」1 分钟（`main._maybe_birthday_sing`）；
     到点时不是 `IDLE` 就等回到 `IDLE` 再触发，非 12 月 23 日不触发。
-  - 12 月 25 日启动：开场 `showup` 播完后播 `christmas` 至多 1 分钟，到时回当前待机分类。
-  - `awake`：睡觉中被任何请求打断时插播一次（`request()` 检测到从 `sleep` 出来，
+  - 12 月 25 日启动：开场 `showup` 播完后播 `christmas` 至多 1 分钟，到时回当前待机分类
+    （已超过 15 秒恢复窗口，会重新随机待机素材）。
+  - **手动睡觉**：`Behavior.sleep()` 先播一次 `sleep1` 作入场，`on_play_finished("sleep1")`
+    接 `sleep2` 循环；从 `sleep2` 开始计时满 1 分钟（`_SLEEP_LOOP_MS = 60_000`）由 `tick()`
+    切到 `sleep` 并进入正式的 `SLEEP`。缺 `sleep1` 直接从 `sleep2` 计时，缺 `sleep2` 则在入场后直接尝试
+    `sleep`，正式睡眠素材也缺时回待机。`SLEEP_PENDING` 期间 `main._activity()` 仍算作 `sleep`
+    以阻止其他生活活动，但 `vitals.set_sleeping()` 只在状态为 `SLEEP` 时开启（正式睡着才恢复活力）；
+    再点一次睡觉开关会经 `wake()` 取消或叫醒，哄睡被打断不插播 `awake`。待机太久触发的自动入睡
+    仍直接请求 `sleep`，不经过 `SLEEP_PENDING`。
+  - `awake`：正式睡着（`SLEEP`）后被任何请求打断时插播一次（`request()` 检测到从 `sleep` 出来，
     `_to_idle()` 那条路走同一个入口），最多 8s 后回待机（可循环素材也靠这个计时兜底）。
+  - **锁屏自动入睡** `pet/lock_sleep.py`：主循环每秒查 `pet.winutil.is_session_locked()`，连续锁屏满
+    `LOCK_SLEEP_DELAY_SECONDS = 180` 秒且 `behavior.state == "IDLE"`（普通待机）时才自动
+    `request("sleep", PRIORITY_MODULE)`，跳过 `sleep1/sleep2` 直接进入正式睡眠。上班、专注、搬砖、
+    走路、拖拽、已睡着或正在哄睡等非待机状态不会触发。解锁只清掉本次锁屏计时，不调用 `wake()`，
+    下次锁屏重新计满 3 分钟；手动叫醒仍然有效。`poll()` 在查询失败或状态未知（`None`）时当次返回
+    `False`，但保留已计时的起点。锁屏计时与手动 / 待机自动入睡互相独立，退出程序时随主循环停止。
+    锁屏状态看 `WTSINFOEX_LEVEL1_W.SessionFlags`（0 锁、1 未锁），**不是**同结构里表示连接状态的
+    `SessionState`；Windows 7 / Server 2008 R2 的该标志有历史反向缺陷，不支持。固定 3 分钟，暂不进
+    `config.json` 或设置面板。
   - 专注、上班、搬砖分别将待机分类切为 `think`、`work`、`bricklay`；期间可自主走动，不会自动入睡。
-  - `move`：拖拽时播（`on_drag_started`）；没这个分类的素材则定格当前一帧。
+   - 拖拽：`on_drag_started` 进入 `DRAGGED` 并定格当前一帧，不再切旧 `move` 分类；松手后按短暂打断窗口恢复待机素材。
   - `sport`：久坐提醒触发时播（`modules/health_reminder.py` 的 SIT 表情分类）。
 - **贴边隐藏** `pet/edge_hide.py`：拖到屏幕左右边缘松手即缩进屏幕外，只露 **24px** 桔子窄条
   （`DEFAULT_EDGE_PX = DEFAULT_STRIP_PX = 24`）；
@@ -169,7 +192,9 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   且深合并时**旧值优先**——直接改 `DEFAULTS` 只对新机器生效。
 - **配置版本迁移**：`DEFAULTS["version"]` 一变，`load_config` 就会跑 `pet/config.py` 的 `_migrate()`，
   按版本号补上历史默认值改动。**只迁移仍停留在旧默认值的字段**，用户自己调过的值保留；迁完写上当前版本号，
-  所以是**一次性**的。当前 v1→v2：待机小动作间隔 `[30, 120]` 秒 → `[3300, 3900]` 秒（约 1 小时）。
+  所以是**一次性**的。当前 v1/v2→v3：待机小动作间隔旧默认 `[30, 120]` 秒 → `[3300, 3900]` 秒，
+  自动入睡旧默认 `900` 秒 → `1800` 秒。`DEFAULTS` 还包含 `pet.state_intervals.idle_to_move=180`、
+  `pet.idle_move_chance=1.0`（这两个字段由深合并/校验补默认值，不在设置面板暴露）。
 - **素材外置**：`assets/` 与 exe 平级存放，换素材只需替换 `assets/`（改代码或素材后仍需重新打包）。
   打包时 `build.py` 会用 `_DEV_ONLY` 排除开发期产物（`.index.json` / `id_map.csv` /
   `prepare_report.json` / `contact_sheet_*.png`），`assets/` 里只剩运行期必需文件。
@@ -185,6 +210,16 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   **贴的是「工作区」而不是整屏**：`main` 通过 `bounds_provider=self._work_areas` 传入
   `availableGeometry()`，否则底边那段会走进任务栏那条带里被压住看不见（任务栏同为置顶层）。
   用哪块屏仍按**整屏**矩形判断——噜噜卡在任务栏带里时工作区判定不到它。
+- **待机自动横穿** `pet/idle_move.py`：只在状态 `IDLE` 且待机分类为 `idle` 时由 `Behavior.tick()` 触发。
+  待机满 `pet.state_intervals.idle_to_move`（默认 180 秒）掷一次 `pet.idle_move_chance`（默认 1.0），
+  成功后请求对应方向的 `move-left` / `move-right`（`PRIORITY_AUTO`、`once=False`，一直播到回待机）。
+  `direction_for()` 先用**整屏**矩形选所在屏，再看窗口中心在该屏 `availableGeometry()` 中线的左/右半边：
+  中心在中线及右边往左，否则往右。`IdleMover` 每 100ms 水平挪 8px（约 80px/s），纵坐标不变；
+  向左用 `Sprite.set_flip(True)` 水平镜像（原素材朝右），向右不镜像。走到工作区左缘或右缘即吸附停住，
+  清掉镜像并回调 `Behavior.on_idle_move_finished()`。`move-left` / `move-right` 都**不回退**到别的分类，
+  缺素材就放弃这次横穿。拖拽、进入其他状态或贴边隐藏时 `main._on_tick()` 调 `idle_mover.stop()`，
+  立即停位移并恢复朝向、不触发完成回调。横穿途中到点的自动入睡可以直接打断它；
+  `_to_idle(preserve_next_auto=True)` 只在横穿结束时保留原有随机小动作计时，避免每三分钟重置一次把 `walk` 饿死。
 - **气泡跟随**：`main` 里 `_follow_toast` 订阅 `Sprite.moved`（只在坐标真变时发），
   拖拽 / 自主走动 / 散步 / 贴边滑出等**所有**位移场景都会同步气泡。
   不要在各个交互函数里分别补气泡位置——加一处新的位移逻辑时容易漏。
@@ -213,7 +248,9 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
     `main._activity()` 由当前班次与动画判定生活活动；菜单和处理函数双重检查。`_sync_life()` 将上班、搬砖分别联动心情和活力衰减，专注不抢占其他生活活动。
     它取代了旧的 `_sync_focus_mood()`。
   - `main._update_status()` 把两个模块的 `status_text()` 用 `" · "` 拼进托盘悬停，避免互相覆盖。
-  - `behavior.state_changed` → `main._on_behavior_state()` 把「是否在睡觉」告诉 vitals（睡着活力回升）。
+  - `behavior.state_changed` → `main._on_behavior_state()` 把「是否在睡觉」告诉 vitals
+    （仅正式 `SLEEP` 算睡着、活力回升；手动哄睡的 `SLEEP_PENDING` 期间仍由 `_activity()` 锁定其他活动，
+    但不恢复活力）。
   - **持运行时状态的模块要实现 `Module.sync_config()`**：设置面板保存会**整份覆盖** `self.config`，
     `_apply_settings()` 在 `_save_config()` 前统一调一遍 `sync_config()`，把当下的数值 / 币补回去，
     否则会被面板打开时的旧快照顶掉。`mood` / `energy` / `satiety` / `coins` 允许为 0，
@@ -238,7 +275,7 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   - `assets/id_map.csv`：id / raw / track 对照表（目前 `prepare.py` 已不生成，仅历史遗留）
   - `assets/categories.json`：分类结构、每张图的实测轨道（`tracks`）、是否可循环（`loops`）
     与是否启用（`enabled`）；`loops` / `enabled` 缺省或非布尔值分别当 `true` / 启用
-- 29 个动作分类另加 `unassigned`；`pet/catalog.py` 是分类与回退链的真相源。`stroll` 不回退；`drink→eat`、`move→walk`、`anxious→angry` 后再按通用链降级。0.3.2 有 43 张 GIF，9 张停用，整包及热更清单均含 34 张 GIF。
+- 30 个动作分类另加 `unassigned`；`pet/catalog.py` 是分类与回退链的真相源。`stroll`、`move-left`、`move-right` 不回退；`drink→eat`、`anxious→angry` 后再按通用链降级。旧 `move` 分类已摘除，载入旧索引时直接丢弃。43 张 GIF 中 9 张停用，整包及热更清单均含 34 张 GIF。
   `tracks` 里 `lulu_027~036`、`lulu_042` 是 `transparent`、`lulu_037~041`、`lulu_043` 是 `card`（后者 6 张没去背，走卡片轨）。
 - 默认参数：`TOL=32`、`EDGE_MIN=0.70`、`MAX_SIDE=200`、`MAX_FPS=10`、`COLORS=96`、`MAX_BYTES=300KB`。
   高帧率 / 高分辨率素材要显式放宽，例如散步那张用的是
@@ -288,7 +325,9 @@ python tools_cli/assign.py assets/assign.csv --prune      # 按清单落盘，�
 - **贴边隐藏**：拖到屏幕左右边缘松手隐藏，露 **24px** 桔子条；拖离边缘松手才恢复，悬停不唤醒。
 - **双击不打开设置**：设置入口**只在右键菜单**里（曾经的双击打开已移除，避免误触）。
 - **无状态气泡**：已移除"噜噜在 XXX"的悬停状态提示，相关配置项与设置面板勾选项一并删掉。
-- **提示与特效**：模块提醒与部分生活操作用 Toast；桌面泡泡由独立的透明穿透窗口绘制，隐藏、拖动或退出时收起。
+- **提示与特效**：到点提醒与生日唱歌仍用 Toast；上下班、搬砖、入睡、喂食（含噜噜币不足）
+  与心情 / 活力 / 饱腹偏低不再弹文字气泡，数值偏低只播对应表情动画。
+  桌面泡泡由独立的透明穿透窗口绘制，隐藏、拖动或退出时收起。
 - **自主走动**：`idle` 待久了会随机切到 `walk`，噜噜自己在桌面上慢慢走（约 40px/s），
   走到屏幕边缘折返；走动时气泡一路跟随。
 - **绕屏散步**：右键菜单「搞搞震 ▸ 散步」触发。噜噜先瞬移到当前屏右下角，再沿**工作区**边缘
@@ -300,7 +339,7 @@ python tools_cli/assign.py assets/assign.csv --prune      # 按清单落盘，�
   新素材默认 `true`。当前 43 张里有 8 张是 `false`（`lulu_001` `005` `006` `007` `013` `016` `027` `037`）。
 - **素材启用属性**：每张素材在 `categories.json` 的 `enabled` 里标「是否启用」，缺省视为启用。
   标成 `false` 的素材**不参与播放**（同类里会被跳过，选不出来）且**打包时被忽略**
-  （不进产物目录，也不进自动更新素材清单）。菜单入口、数值变化与工种互斥规则见 README 的「右键菜单」。睡眠恢复活力，生日当天（12 月 23 日）启动时显示生日祝福气泡；开场动画之后播放 `birthday` 1 分钟，再切回当前待机分类（不替换整日待机），当天处于 `IDLE` 时每 5 分钟播放 `sing` 1 分钟并冒泡「Happy Birthday to You ~」1 分钟。12 月 25 日启动时在开场动画之后播放 `christmas` 1 分钟。
+  （不进产物目录，也不进自动更新素材清单）。菜单入口、数值变化与工种互斥规则见 README 的「右键菜单」。睡眠恢复活力，生日当天（12 月 23 日）启动不再弹文字祝福；开场动画之后播放 `birthday` 1 分钟，再切回当前待机分类（不替换整日待机），当天处于 `IDLE` 时每 5 分钟播放 `sing` 1 分钟并冒泡「Happy Birthday to You ~」1 分钟。12 月 25 日启动时在开场动画之后播放 `christmas` 1 分钟。
 - **提醒模块默认值**：`pomodoro` 关、`health_reminder` 开（喝水 45min / 久坐 60min）、
   `meal_reminder` 开（12:00、18:30）、`hourly_chime` 关；`vitals` / `economy` 均开（初始 80/80/80、0 币）。
 

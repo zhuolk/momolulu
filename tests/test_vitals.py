@@ -17,7 +17,7 @@ class Clock:
         self.now += timedelta(**kw)
 
 
-def make(**overrides):
+def make(animate=None, **overrides):
     cfg = copy.deepcopy(DEFAULTS)
     cfg["modules"]["vitals"].update(overrides)
     notes, saved = [], []
@@ -26,6 +26,7 @@ def make(**overrides):
         lambda text: None,
         cfg,
         lambda: saved.append(True),
+        animate,
     )
     clock = Clock()
     module = Vitals(ctx, clock=clock)
@@ -102,22 +103,43 @@ def test_feed_raises_satiety_and_mood_capped_at_hundred(qapp):
     assert m.mood == 100.0
 
 
-def test_low_threshold_notifies_once_until_it_recovers(qapp):
-    m, notes, _, clock, _ = make(mood=5)
-    mood_text = "噜噜心情好低落，来陪我玩会儿吧"
+def test_low_threshold_does_not_notify_until_it_recovers(qapp):
+    anims = []
+    m, notes, _, clock, _ = make(
+        mood=5, animate=lambda category, duration_ms: anims.append((category, duration_ms))
+    )
 
     clock.adv(hours=1)
     m.tick(clock())
-    assert [n[0] for n in notes] == [mood_text]
+    assert notes == []
+    mood_anims = [item for item in anims if item[0] == "unhappy-idle"]
+    assert mood_anims == [("unhappy-idle", 6000)]
 
     clock.adv(hours=1)
     m.tick(clock())
-    assert len([n for n in notes if n[0] == mood_text]) == 1  # 还在低值区，不反复刷屏
+    assert notes == []
+    assert [item for item in anims if item[0] == "unhappy-idle"] == [("unhappy-idle", 6000)]
 
     m.feed(satiety=0, mood=60)  # 补到警戒线以上 → 重新武装
     clock.adv(hours=20)
     m.tick(clock())
-    assert len([n for n in notes if n[0] == mood_text]) == 2
+    assert notes == []
+    mood_anims = [item for item in anims if item[0] == "unhappy-idle"]
+    assert mood_anims == [("unhappy-idle", 6000), ("unhappy-idle", 6000)]
+
+
+def test_every_low_vital_animates_without_notifying(qapp):
+    anims = []
+    m, notes, _, clock, _ = make(
+        mood=5,
+        energy=5,
+        satiety=5,
+        animate=lambda category, duration_ms: anims.append((category, duration_ms)),
+    )
+    clock.adv(hours=1)
+    m.tick(clock())
+    assert notes == []
+    assert anims == [("unhappy-idle", 6000), ("tired-idle", 6000), ("eat", 6000)]
 
 
 def test_values_are_written_back_to_config(qapp):

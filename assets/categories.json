@@ -72,7 +72,13 @@
       ],
       "track": "auto"
     },
-    "move": {
+    "move-left": {
+      "files": [
+        "lulu_019.gif"
+      ],
+      "track": "auto"
+    },
+    "move-right": {
       "files": [
         "lulu_019.gif"
       ],

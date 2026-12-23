@@ -9,7 +9,8 @@
 - 睡觉中（`set_sleeping`）：活力不再往下掉，改为回升。
 
 数值一变就写回 `ctx.config`（`modules.vitals`），落盘按 60 秒节流，免得每秒写盘。
-跌破 `low_threshold` 时冒一次泡，回到 `warn_threshold` 以上才重新武装，避免反复刷屏。
+跌破 `low_threshold` 时只播一次表情动画、不弹文字气泡；回到 `warn_threshold`
+以上才重新武装，避免反复刷屏。
 """
 
 from __future__ import annotations
@@ -22,11 +23,11 @@ from pet.config import get
 
 _SAVE_INTERVAL_SECONDS = 60
 
-# 字段名 → (衰减速率配置键, 偏低时的文案, 通知分类)
+# 字段名 → (衰减速率配置键, 偏低时的表情分类)
 _LEVELS = (
-    ("mood", "mood_decay_per_hour", "噜噜心情好低落，来陪我玩会儿吧", "unhappy-idle"),
-    ("energy", "energy_decay_per_hour", "噜噜累坏了，想眯一会儿", "tired-idle"),
-    ("satiety", "satiety_decay_per_hour", "噜噜饿扁啦，想吃东西", "eat"),
+    ("mood", "mood_decay_per_hour", "unhappy-idle"),
+    ("energy", "energy_decay_per_hour", "tired-idle"),
+    ("satiety", "satiety_decay_per_hour", "eat"),
 )
 
 
@@ -138,14 +139,14 @@ class Vitals(Module):
     # ------------------------------------------------------------ 内部
 
     def _check_thresholds(self) -> None:
-        """跌破低阈值冒一次泡；回到警戒线以上才重新武装。"""
+        """跌破低阈值播一次表情动画；回到警戒线以上才重新武装。"""
         low = self._number("low_threshold", 10.0)
         warn = self._number("warn_threshold", 30.0)
-        for field, _key, text, category in _LEVELS:
+        for field, _key, category in _LEVELS:
             value = getattr(self, f"_{field}")
             if value < low and field not in self._warned:
                 self._warned.add(field)
-                self.ctx.notify(text, category)
+                self.ctx.animate(category)
             elif value >= warn and field in self._warned:
                 self._warned.discard(field)
 

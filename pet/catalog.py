@@ -35,7 +35,8 @@ CATEGORIES: tuple[str, ...] = (
     "angry",
     "showup",
     "awake",
-    "move",
+    "move-left",
+    "move-right",
     "think",
     "sport",
     "anxious",
@@ -61,11 +62,11 @@ VERSION = 4
 
 # 回退链：找不到目标分类时逐级降级，最后落到 unassigned
 FALLBACK: dict[str, tuple[str, ...]] = {name: (name, "idle", UNASSIGNED) for name in CATEGORIES}
-# 散步是唯一不回退的分类：只认 stroll，没素材就干脆不散步（由调用方提示缺失），
-# 免得散步时突然改播待机素材、原地打转。
+# 散步和带方向感的横穿不回退：只认各自素材，缺失时调用方直接放弃，免得原地打转。
 FALLBACK["stroll"] = ("stroll",)
 FALLBACK["drink"] = ("drink", "eat", "idle", UNASSIGNED)
-FALLBACK["move"] = ("move", "walk", "idle", UNASSIGNED)
+FALLBACK["move-left"] = ("move-left",)
+FALLBACK["move-right"] = ("move-right",)
 FALLBACK["anxious"] = ("anxious", "angry", "idle", UNASSIGNED)
 FALLBACK[UNASSIGNED] = (UNASSIGNED,)
 
@@ -110,6 +111,8 @@ def load_categories(path: Path) -> dict:
         {k: v for k, v in data.get("enabled", {}).items() if isinstance(v, bool)}
     )
     for name, entry in data["categories"].items():
+        if name == "move":
+            continue  # 旧版笼统的走动分类已拆成 move-left / move-right
         target = merged["categories"].setdefault(name, {"files": [], "track": "auto"})
         target["files"] = list(entry["files"])
         track = entry.get("track")
