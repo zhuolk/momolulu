@@ -1,10 +1,10 @@
 {
-  "version": "0.3.3",
+  "version": "0.3.4",
   "notes": "",
   "package": {
-    "url": "https://github.com/zhuolk/momolulu/releases/download/v0.3.3/momolulu-0.3.3.zip",
-    "sha256": "95d36c9d9d4045827b52dda562d7cab6a3b7b06c5d5d78d6aa61dd5f0b2ed6b3",
-    "size": 62113489
+    "url": "https://github.com/zhuolk/momolulu/releases/download/v0.3.4/momolulu-0.3.4.zip",
+    "sha256": "862e11e6f483993301cc3c75e46b829cdf38a56aebc1265397e581d667e5e05a",
+    "size": 62124223
   },
   "assets": {
     "base": "https://raw.githubusercontent.com/zhuolk/momolulu/main/assets/",
@@ -43,7 +43,7 @@
       "processed/lulu_041.gif": "77c90595b7104f8d10e9f0650a7a37f5",
       "processed/lulu_042.gif": "1d04484696f82e68386fa65630673dcc",
       "processed/lulu_043.gif": "c9f042dd8303787c98ced7da8d543c22",
-      "categories.json": "aa5a5b90f7a63add75021cfc564d28b5"
+      "categories.json": "e106667febd04e74bd7003e393d6b44e"
     }
   }
 }
