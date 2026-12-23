@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-IDLE_MOVE_SPEED_PX = 8  # 每个心跳（100ms）位移的像素，约 80px/秒
+IDLE_MOVE_SPEED_PX = 7  # 每个心跳（100ms）位移的像素，约 70px/秒
 
 
 def _screen_index(sprite, screens: list[tuple[int, int, int, int]]) -> int | None:

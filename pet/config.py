@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 DEFAULTS: dict = {
-    "version": 3,
+    "version": 4,
     "pet": {
         "scale": 0.5,
         "pos": None,
@@ -26,7 +26,7 @@ DEFAULTS: dict = {
             "idle_to_sleep": 1800,
         },
         "idle_move_chance": 1.0,
-        "birthday": "12-23",
+        "birthday": "12-24",
     },
     "modules": {
         "pomodoro": {"enabled": False, "focus_min": 25, "break_min": 5},
@@ -186,9 +186,10 @@ def _migrate(cfg: dict) -> dict:
     version = cfg.get("version")
     if _is_int(version) and version >= DEFAULTS["version"]:
         return cfg
-    # v1/v2 → v3：只把仍停留在旧默认值的字段更新成新默认值。
+    # 旧版本 → v4：只把仍停留在旧默认值的字段更新成新默认值。
     # - 待机小动作间隔：[30, 120] 秒 → 约 1 小时；
     # - 自动入睡：900 秒 → 1800 秒。
+    # - 生日：12-23 → 12-24。
     pet = cfg.get("pet")
     intervals = pet.get("state_intervals") if isinstance(pet, dict) else None
     if isinstance(intervals, dict) and intervals.get("idle_to_wander") == [30, 120]:
@@ -197,6 +198,8 @@ def _migrate(cfg: dict) -> dict:
         )
     if isinstance(intervals, dict) and intervals.get("idle_to_sleep") == 900:
         intervals["idle_to_sleep"] = DEFAULTS["pet"]["state_intervals"]["idle_to_sleep"]
+    if isinstance(pet, dict) and pet.get("birthday") == "12-23":
+        pet["birthday"] = DEFAULTS["pet"]["birthday"]
     cfg["version"] = DEFAULTS["version"]
     return cfg
 

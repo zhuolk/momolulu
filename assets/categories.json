@@ -7,7 +7,6 @@
         "lulu_008.gif",
         "lulu_009.gif",
         "lulu_010.gif",
-        "lulu_014.gif",
         "lulu_018.gif",
         "lulu_023.gif",
         "lulu_025.gif",
@@ -74,7 +73,7 @@
     },
     "move-left": {
       "files": [
-        "lulu_019.gif"
+        "lulu_014.gif"
       ],
       "track": "auto"
     },

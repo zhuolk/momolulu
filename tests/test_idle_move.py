@@ -120,6 +120,19 @@ def test_last_short_step_snaps_to_target():
     assert sprite.x() == 0 and mover.active is False and done == ["done"]
 
 
+def test_both_idle_directions_move_slightly_slower():
+    """左右横穿统一放慢到每个心跳 7px（约 70px/s）。"""
+    left, left_mover, _ = make(FakeSprite(x=500, y=300))
+    left_mover.start("left")
+    left_mover.tick()
+    assert left.x() == 493
+
+    right, right_mover, _ = make(FakeSprite(x=500, y=300))
+    right_mover.start("right")
+    right_mover.tick()
+    assert right.x() == 507
+
+
 def test_stop_aborts_without_finishing_callback():
     sprite, mover, done = make(FakeSprite(x=500, y=300))
     mover.start("left")

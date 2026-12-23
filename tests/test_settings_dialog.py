@@ -1,4 +1,5 @@
 import copy
+from PyQt5.QtWidgets import QCheckBox
 from ui.settings_dialog import SettingsDialog
 from pet.config import DEFAULTS
 
@@ -63,3 +64,22 @@ def test_idle_move_and_sleep_intervals_stay_config_only(qapp):
     assert out["pet"]["idle_move_chance"] == 0.25
     assert out["pet"]["state_intervals"]["idle_to_move"] == 45
     assert out["pet"]["state_intervals"]["idle_to_sleep"] == 2400
+
+
+def test_autostart_is_visible_in_settings_and_roundtrips(qapp):
+    """开机自启只保留在设置面板，勾选保存后应写回配置。"""
+    d = SettingsDialog(copy.deepcopy(DEFAULTS))
+    form = d._pet_page.layout()
+    boxes = {}
+    for box in d._pet_page.findChildren(QCheckBox):
+        label = form.labelForField(box)
+        if label is not None:
+            boxes[label.text()] = box
+    assert "开机自启" in boxes
+    assert boxes["开机自启"].isChecked() is False
+
+    got = []
+    d.config_saved.connect(got.append)
+    boxes["开机自启"].setChecked(True)
+    assert d.accept() is True
+    assert got[0]["autostart"] is True

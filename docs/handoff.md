@@ -11,8 +11,8 @@
 
 - 仓库（**公开**）：<https://github.com/zhuolk/momolulu>
 - 分支：`main` —— 发布直接推 `main`，自动更新只认 `main` 上的 `update/latest.json`
-- 当前版本：`0.3.5`（唯一来源 `pet/version.py` 的 `VERSION`）
-- 测试：499 个 pytest 用例全量通过
+- 当前版本：`0.3.6`（唯一来源 `pet/version.py` 的 `VERSION`）
+- 测试：506 个 pytest 用例全量通过
 - 本地构建：PyInstaller onedir 约 119 MB；分发 zip 约 52 MB。若旧程序占用 dist，可用 `tools_cli/build.py --out <独立目录>`。
 - 已具备自动更新：启动时探测远端 `latest.json`，有新版弹窗征得同意后下载整包自替换（详见「自动更新」）
 
@@ -106,7 +106,7 @@ tools_cli/            开发工具（不进产物）
   gif_pipeline.py     GIF 流水线（缩放 / 抽帧 / 调色 / 体积控制）＋ 保留但不再调用的去背函数
   contact_sheet.py    生成预览接触表
   build.py            PyInstaller 打包 + 素材外置 + 打 zip + 生成 latest.json
-tests/                498 个用例（pytest，conftest 里提供 qapp fixture）
+tests/                506 个用例（pytest，conftest 里提供 qapp fixture）
 assets/               素材（外置，不打进 exe，当前 43 张 `processed/lulu_001~043.gif`）
 update/latest.json    自动更新清单（**发布源，必须入库**）
 docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词）+ superpowers 下的 spec / plan
@@ -152,11 +152,11 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   `sleep1` / `sleep2` 都映射为 `SLEEP_PENDING`，只有 `sleep` 映射为正式的 `SLEEP`）。几个「插播式」触发点：
   - `showup`：启动后首次露面（`main._start_ui`）与从贴边隐藏恢复（`_on_edge_hidden_changed`）
     各播一次，播完回待机。
-  - 12 月 23 日启动：开场 `showup` 播完后播 `birthday` 至多 1 分钟，不弹文字祝福，到时回当前待机分类
+  - 12 月 24 日启动：开场 `showup` 播完后播 `birthday` 至多 1 分钟，不弹文字祝福，到时回当前待机分类
     （已超过 15 秒恢复窗口，会重新随机待机素材）；
     不再把整日的默认待机分类替换为 `birthday`。当天处于 `IDLE` 时每 5 分钟触发一次 `sing`
     至多 1 分钟并冒泡「Happy Birthday to You ~」1 分钟（`main._maybe_birthday_sing`）；
-    到点时不是 `IDLE` 就等回到 `IDLE` 再触发，非 12 月 23 日不触发。
+    到点时不是 `IDLE` 就等回到 `IDLE` 再触发，非 12 月 24 日不触发。
   - 12 月 25 日启动：开场 `showup` 播完后播 `christmas` 至多 1 分钟，到时回当前待机分类
     （已超过 15 秒恢复窗口，会重新随机待机素材）。
   - **手动睡觉**：`Behavior.sleep()` 先播一次 `sleep1` 作入场，`on_play_finished("sleep1")`
@@ -192,9 +192,11 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   且深合并时**旧值优先**——直接改 `DEFAULTS` 只对新机器生效。
 - **配置版本迁移**：`DEFAULTS["version"]` 一变，`load_config` 就会跑 `pet/config.py` 的 `_migrate()`，
   按版本号补上历史默认值改动。**只迁移仍停留在旧默认值的字段**，用户自己调过的值保留；迁完写上当前版本号，
-  所以是**一次性**的。当前 v1/v2→v3：待机小动作间隔旧默认 `[30, 120]` 秒 → `[3300, 3900]` 秒，
-  自动入睡旧默认 `900` 秒 → `1800` 秒。`DEFAULTS` 还包含 `pet.state_intervals.idle_to_move=180`、
-  `pet.idle_move_chance=1.0`（这两个字段由深合并/校验补默认值，不在设置面板暴露）。
+  所以是**一次性**的。当前旧版本→v4：待机小动作间隔旧默认 `[30, 120]` 秒 → `[3300, 3900]` 秒，
+  自动入睡旧默认 `900` 秒 → `1800` 秒，生日旧默认 `12-23` → `12-24`。
+  迁移只动这些仍停留在旧默认值的字段，不动数值系统进度；用户自己调过的生日保留。
+  `DEFAULTS` 还包含 `pet.state_intervals.idle_to_move=180`、`pet.idle_move_chance=1.0`
+  （这两个字段由深合并/校验补默认值，不在设置面板暴露）。
 - **素材外置**：`assets/` 与 exe 平级存放，换素材只需替换 `assets/`（改代码或素材后仍需重新打包）。
   打包时 `build.py` 会用 `_DEV_ONLY` 排除开发期产物（`.index.json` / `id_map.csv` /
   `prepare_report.json` / `contact_sheet_*.png`），`assets/` 里只剩运行期必需文件。
@@ -214,7 +216,8 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   待机满 `pet.state_intervals.idle_to_move`（默认 180 秒）掷一次 `pet.idle_move_chance`（默认 1.0），
   成功后请求对应方向的 `move-left` / `move-right`（`PRIORITY_AUTO`、`once=False`，一直播到回待机）。
   `direction_for()` 先用**整屏**矩形选所在屏，再看窗口中心在该屏 `availableGeometry()` 中线的左/右半边：
-  中心在中线及右边往左，否则往右。`IdleMover` 每 100ms 水平挪 8px（约 80px/s），纵坐标不变；
+  中心在中线及右边往左，否则往右。向左固定用 `lulu_014.gif`（已从待机池移除），向右固定用
+  `lulu_019.gif`。`IdleMover` 每 100ms 水平挪 7px（约 70px/s），纵坐标不变；
   向左用 `Sprite.set_flip(True)` 水平镜像（原素材朝右），向右不镜像。走到工作区左缘或右缘即吸附停住，
   清掉镜像并回调 `Behavior.on_idle_move_finished()`。`move-left` / `move-right` 都**不回退**到别的分类，
   缺素材就放弃这次横穿。拖拽、进入其他状态或贴边隐藏时 `main._on_tick()` 调 `idle_mover.stop()`，
@@ -324,8 +327,10 @@ python tools_cli/assign.py assets/assign.csv --prune      # 按清单落盘，�
 - **连点**：5 秒内连点 ≥5 次触发快速点击反馈（`sprite.py` 的 `_CLICK_WINDOW_S`）。
 - **贴边隐藏**：拖到屏幕左右边缘松手隐藏，露 **24px** 桔子条；拖离边缘松手才恢复，悬停不唤醒。
 - **双击不打开设置**：设置入口**只在右键菜单**里（曾经的双击打开已移除，避免误触）。
+  开机自启只在设置面板「噜噜」页提供，右键菜单不再重复放切换项。
 - **无状态气泡**：已移除"噜噜在 XXX"的悬停状态提示，相关配置项与设置面板勾选项一并删掉。
-- **提示与特效**：到点提醒与生日唱歌仍用 Toast；上下班、搬砖、入睡、喂食（含噜噜币不足）
+- **提示与特效**：到点提醒与生日唱歌仍用 Toast；生日 `sing` 结束、被打断而离开该状态时，
+  生日文字气泡同步收起，之后出现的普通提醒气泡不受影响。上下班、搬砖、入睡、喂食（含噜噜币不足）
   与心情 / 活力 / 饱腹偏低不再弹文字气泡，数值偏低只播对应表情动画。
   桌面泡泡由独立的透明穿透窗口绘制，隐藏、拖动或退出时收起。
 - **自主走动**：`idle` 待久了会随机切到 `walk`，噜噜自己在桌面上慢慢走（约 40px/s），
@@ -339,7 +344,7 @@ python tools_cli/assign.py assets/assign.csv --prune      # 按清单落盘，�
   新素材默认 `true`。当前 43 张里有 8 张是 `false`（`lulu_001` `005` `006` `007` `013` `016` `027` `037`）。
 - **素材启用属性**：每张素材在 `categories.json` 的 `enabled` 里标「是否启用」，缺省视为启用。
   标成 `false` 的素材**不参与播放**（同类里会被跳过，选不出来）且**打包时被忽略**
-  （不进产物目录，也不进自动更新素材清单）。菜单入口、数值变化与工种互斥规则见 README 的「右键菜单」。睡眠恢复活力，生日当天（12 月 23 日）启动不再弹文字祝福；开场动画之后播放 `birthday` 1 分钟，再切回当前待机分类（不替换整日待机），当天处于 `IDLE` 时每 5 分钟播放 `sing` 1 分钟并冒泡「Happy Birthday to You ~」1 分钟。12 月 25 日启动时在开场动画之后播放 `christmas` 1 分钟。
+   （不进产物目录，也不进自动更新素材清单）。菜单入口、数值变化与工种互斥规则见 README 的「右键菜单」。睡眠恢复活力，生日当天（12 月 24 日）启动不再弹文字祝福；开场动画之后播放 `birthday` 1 分钟，再切回当前待机分类（不替换整日待机），当天处于 `IDLE` 时每 5 分钟播放 `sing` 1 分钟并冒泡「Happy Birthday to You ~」1 分钟。12 月 25 日启动时在开场动画之后播放 `christmas` 1 分钟。
 - **提醒模块默认值**：`pomodoro` 关、`health_reminder` 开（喝水 45min / 久坐 60min）、
   `meal_reminder` 开（12:00、18:30）、`hourly_chime` 关；`vitals` / `economy` 均开（初始 80/80/80、0 币）。
 

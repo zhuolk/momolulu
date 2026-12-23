@@ -21,7 +21,7 @@ import modules.vitals  # noqa: F401  导入即注册进 MODULE_CLASSES
 from modules.base import ModuleContext, build_modules
 from modules.economy import FOOD_BY_KEY, FOODS  # noqa: F401 - 导入即把 Economy 注册进 MODULE_CLASSES
 from modules.pomodoro import FOCUS  # noqa: F401 - 导入即把 Pomodoro 注册进 MODULE_CLASSES
-from pet.autostart import default_command, set_enabled, sync
+from pet.autostart import default_command, sync
 from pet.behavior import (
     MOVE_LEFT,
     MOVE_RIGHT,
@@ -197,7 +197,7 @@ class PetApp:
         self.clock = datetime.now
         self.modules: dict = {}
         self._autostart_command = default_command(self.root / "main.py")
-        self._autostart = sync(bool(self.config.get("autostart", False)), self._autostart_command)
+        sync(bool(self.config.get("autostart", False)), self._autostart_command)
         self._drag_active = False
         self._hidden_by_fullscreen = False
         self._idle_category = "idle"
@@ -284,7 +284,6 @@ class PetApp:
             activity=self._activity(),
             visible=self.sprite.isVisible(),
             passthrough=bool(self.config.get("pet", {}).get("passthrough", False)),
-            autostart=self._autostart,
             modules=self._module_flags(),
             pomodoro_running=bool(getattr(pomodoro, "running", False)),
             update_version=pending,
@@ -318,7 +317,6 @@ class PetApp:
             "soothe": self._soothe,
             "buy_food": self._buy_food,
             "open_settings": self._open_settings,
-            "toggle_autostart": self._toggle_autostart,
             "update_now": self._update_now,
             "quit": self._quit,
         }
@@ -510,16 +508,8 @@ class PetApp:
         pet = self.config.get("pet", {})
         self.sprite.set_always_on_top(bool(pet.get("always_on_top", True)))
         self.sprite.reload()  # 缩放可能已改变，重建影片缓存
-        self._autostart = sync(bool(self.config.get("autostart", False)), self._autostart_command)
+        sync(bool(self.config.get("autostart", False)), self._autostart_command)
         self._sync_life()
-
-    def _toggle_autostart(self) -> None:
-        want = not self._autostart
-        if not set_enabled(want, self._autostart_command):
-            return
-        self._autostart = want
-        self.config["autostart"] = want
-        save_config(self.config_path, self.config)
 
     def _quit(self) -> None:
         if getattr(self, "tray", None) is not None:
@@ -592,7 +582,13 @@ class PetApp:
             self.behavior.play_showup()
 
     def _on_behavior_state(self, state: str) -> None:
-        """把「是否在睡觉」告诉数值模块：睡着时活力改为回升。"""
+        """同步行为状态：收起已结束的生日唱歌气泡，并把睡眠状态告诉数值模块。"""
+        if (
+            state != "SING"
+            and self.toast.isVisible()
+            and self.toast.current_text == _BIRTHDAY_SING_TEXT
+        ):
+            self.toast.hide()
         if state != "BUBBLE" and self.bubbles.isVisible():
             self.bubbles.stop()
         vitals = self.modules.get("vitals")
@@ -722,14 +718,14 @@ class PetApp:
         self._next_birthday_sing_at = now + _BIRTHDAY_SING_INTERVAL
 
     def _is_birthday(self, now: datetime) -> bool:
-        """按配置的 MM-DD 判断今天是否生日（默认 12-23）。"""
-        value = self.config.get("pet", {}).get("birthday", "12-23")
+        """按配置的 MM-DD 判断今天是否生日（默认 12-24）。"""
+        value = self.config.get("pet", {}).get("birthday", "12-24")
         if not isinstance(value, str):
-            value = "12-23"
+            value = "12-24"
         try:
             month, day = (int(part) for part in value.split("-"))
         except (ValueError, TypeError):
-            month, day = 12, 23
+            month, day = 12, 24
         return (now.month, now.day) == (month, day)
 
     def _sync_life(self) -> None:

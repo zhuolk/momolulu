@@ -252,14 +252,16 @@ def test_shipped_sleep_assets_are_enabled():
     assert enabled_of(data, "lulu_038.gif") is True
 
 
-def test_shipped_idle_move_assets_have_both_directions():
-    """待机自动横穿要能往左右两边走，旧笼统 move 分类不能再出现。"""
+def test_shipped_idle_move_assets_use_dedicated_directions():
+    """向左用 lulu_014 且不再待机，向右用 lulu_019，旧笼统 move 分类不能再出现。"""
     root = Path(__file__).resolve().parents[1] / "assets"
     data = load_categories(root / "categories.json")
     assert "move" not in data["categories"]
-    for category in ("move-left", "move-right"):
-        assert data["categories"][category]["files"]
-        assert pick(data, category, root / "processed") is not None
+    assert data["categories"]["move-left"]["files"] == ["lulu_014.gif"]
+    assert data["categories"]["move-right"]["files"] == ["lulu_019.gif"]
+    assert "lulu_014.gif" not in data["categories"]["idle"]["files"]
+    assert pick(data, "move-left", root / "processed").name == "lulu_014.gif"
+    assert pick(data, "move-right", root / "processed").name == "lulu_019.gif"
 
 
 def test_pick_scan_fallback_also_skips_disabled(tmp_path):

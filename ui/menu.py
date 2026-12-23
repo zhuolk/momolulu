@@ -69,7 +69,6 @@ class MenuState:
         self,
         visible: bool,
         passthrough: bool,
-        autostart: bool,
         modules: dict,
         pomodoro_running: bool,
         update_version: str | None = None,
@@ -81,7 +80,6 @@ class MenuState:
     ):
         self.visible = bool(visible)
         self.passthrough = bool(passthrough)
-        self.autostart = bool(autostart)
         self.modules = dict(modules)
         self.pomodoro_running = bool(pomodoro_running)
         self.update_version = update_version or None
@@ -226,13 +224,8 @@ def build_menu(parent, state: MenuState, handlers) -> QMenu:
         update.triggered.connect(_slot(handlers, "update_now"))
         menu.addSeparator()
 
-    settings = menu.addAction("设置…")
+    settings = menu.addAction("设置")
     settings.triggered.connect(_slot(handlers, "open_settings"))
-
-    autostart = menu.addAction("开机自启")
-    autostart.setCheckable(True)
-    autostart.setChecked(state.autostart)
-    autostart.toggled.connect(_slot(handlers, "toggle_autostart"))
 
     about = menu.addAction("关于")
     about.triggered.connect(lambda *_: QMessageBox.about(parent, ABOUT_TITLE, ABOUT_TEXT))

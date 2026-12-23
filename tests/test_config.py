@@ -20,7 +20,7 @@ def test_defaults_match_spec():
         "idle_to_sleep": 1800,
     }
     assert DEFAULTS["pet"]["idle_move_chance"] == 1.0
-    assert DEFAULTS["pet"]["birthday"] == "12-23"
+    assert DEFAULTS["pet"]["birthday"] == "12-24"
     assert DEFAULTS["modules"]["health_reminder"]["enabled"] is True
     assert DEFAULTS["modules"]["pomodoro"]["enabled"] is False
     assert DEFAULTS["modules"]["vitals"]["enabled"] is True
@@ -132,7 +132,7 @@ def test_v2_migration_updates_default_sleep_but_keeps_custom_sleep(tmp_path):
     assert cfg["pet"]["state_intervals"]["idle_to_sleep"] == 1800
     assert cfg["pet"]["state_intervals"]["idle_to_move"] == 180
     assert cfg["pet"]["idle_move_chance"] == 1.0
-    assert cfg["pet"]["birthday"] == "12-23"
+    assert cfg["pet"]["birthday"] == "12-24"
     assert cfg["version"] == DEFAULTS["version"]
 
     custom = tmp_path / "custom.json"
@@ -149,6 +149,43 @@ def test_migration_runs_only_once(tmp_path):
     cfg = load_config(p)
     assert cfg["pet"]["state_intervals"]["idle_to_wander"] == [30, 120]
     assert cfg["pet"]["state_intervals"]["idle_to_sleep"] == 900
+
+
+def test_v3_migration_moves_old_default_birthday_without_resetting_progress(tmp_path):
+    """v3 的旧默认生日跟到 12-24，同时不能动数值系统的本地进度。"""
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({
+        "version": 3,
+        "pet": {"birthday": "12-23", "scale": 1.25},
+        "modules": {
+            "vitals": {"mood": 42.5, "energy": 33, "satiety": 21},
+            "economy": {"coins": 123.5},
+        },
+    }, ensure_ascii=False))
+    cfg = load_config(p)
+    assert cfg["version"] == 4
+    assert cfg["pet"]["birthday"] == "12-24"
+    assert cfg["pet"]["scale"] == 1.25
+    assert cfg["modules"]["vitals"]["mood"] == 42.5
+    assert cfg["modules"]["vitals"]["energy"] == 33
+    assert cfg["modules"]["vitals"]["satiety"] == 21
+    assert cfg["modules"]["economy"]["coins"] == 123.5
+
+
+def test_v3_migration_keeps_custom_birthday(tmp_path):
+    """v3 里用户自己改过的生日不能被新默认值覆盖。"""
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({"version": 3, "pet": {"birthday": "01-01"}}))
+    cfg = load_config(p)
+    assert cfg["version"] == 4
+    assert cfg["pet"]["birthday"] == "01-01"
+
+
+def test_v4_keeps_birthday_explicitly_set_to_old_default(tmp_path):
+    """升级只跑一次：v4 里手动保留 12-23 时不再被迁移。"""
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({"version": 4, "pet": {"birthday": "12-23"}}))
+    assert load_config(p)["pet"]["birthday"] == "12-23"
 
 
 def test_configurable_move_and_sleep_intervals_and_chance():
@@ -183,7 +220,7 @@ def test_configurable_birthday_accepts_real_month_days_only():
     for bad in ("02-30", "13-01", "00-10", "1-2", "12/23", "1223", "", 1223, None):
         cfg = json.loads(json.dumps(DEFAULTS))
         cfg["pet"]["birthday"] = bad
-        assert validate(cfg)["pet"]["birthday"] == "12-23"
+        assert validate(cfg)["pet"]["birthday"] == "12-24"
 
 
 def test_get_dotted():

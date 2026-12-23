@@ -367,11 +367,11 @@ def _freeze_start_date(monkeypatch, month: int, day: int) -> None:
     monkeypatch.setattr(pet_main, "datetime", _FixedDateTime)
 
 
-def test_dec_23_birthday_plays_once_after_showup_then_returns_to_idle(
+def test_dec_24_birthday_plays_once_after_showup_then_returns_to_idle(
     qapp, tmp_path, monkeypatch
 ):
-    """12 月 23 日启动：开场动画后播 1 分钟生日素材，再回 idle，不替换待机。"""
-    _freeze_start_date(monkeypatch, 12, 23)
+    """12 月 24 日启动：开场动画后播 1 分钟生日素材，再回 idle，不替换待机。"""
+    _freeze_start_date(monkeypatch, 12, 24)
     app = PetApp(root=_birthday_root(tmp_path))
     try:
         assert app.toast.isVisible() is False  # 启动不再弹文字祝福
@@ -393,7 +393,7 @@ def test_dec_23_birthday_plays_once_after_showup_then_returns_to_idle(
         assert app.behavior.state == "IDLE"
         assert app.sprite._current_category == "idle"
 
-        # 仍是 12 月 23 日，但节目结束后待机保持 idle；之后再次 showup 也不重播。
+        # 仍是 12 月 24 日，但节目结束后待机保持 idle；之后再次 showup 也不重播。
         app._on_module_tick()
         assert app.behavior.state == "IDLE"
         app._play_showup()
@@ -403,11 +403,11 @@ def test_dec_23_birthday_plays_once_after_showup_then_returns_to_idle(
         app.shutdown()
 
 
-def test_dec_23_birthday_starts_when_showup_cannot_play(
+def test_dec_24_birthday_starts_when_showup_cannot_play(
     qapp, tmp_path, monkeypatch
 ):
-    """开场动画连回退素材都没有时，12 月 23 日启动直接接生日素材。"""
-    _freeze_start_date(monkeypatch, 12, 23)
+    """开场动画连回退素材都没有时，12 月 24 日启动直接接生日素材。"""
+    _freeze_start_date(monkeypatch, 12, 24)
     app = PetApp(root=_birthday_root(tmp_path, with_showup=False))
     try:
         assert app.behavior.state == "BIRTHDAY"
@@ -417,18 +417,18 @@ def test_dec_23_birthday_starts_when_showup_cannot_play(
         app.shutdown()
 
 
-def test_birthday_start_sequence_is_limited_to_dec_23(qapp, tmp_path, monkeypatch):
-    """只有 12 月 23 日启动才播生日素材；前一天和后一天仍按普通开场收尾。"""
-    for month, day in ((12, 22), (12, 24)):
+def test_birthday_start_sequence_is_limited_to_dec_24(qapp, tmp_path, monkeypatch):
+    """只有 12 月 24 日启动才播生日素材；相邻两天按各自原有节目收尾。"""
+    for month, day in ((12, 23), (12, 25)):
         _freeze_start_date(monkeypatch, month, day)
         app = PetApp(root=_birthday_root(tmp_path / f"{month:02d}{day:02d}"))
         try:
             assert app.behavior.state == "SHOWUP"
             app.sprite.play_finished.emit("showup")
-            assert app.behavior.state == "IDLE"
+            assert app.behavior.state == ("IDLE" if day == 23 else "CHRISTMAS")
             assert app._idle_category == "idle"
             app._on_module_tick()
-            assert app.behavior.state == "IDLE"
+            assert app.behavior.state == ("IDLE" if day == 23 else "CHRISTMAS")
         finally:
             app.shutdown()
 
@@ -456,13 +456,13 @@ def test_dec_25_christmas_plays_once_after_showup_then_returns_to_idle(
         app.shutdown()
 
 
-def test_dec_23_birthday_sing_every_five_minutes_while_idle(
+def test_dec_24_birthday_sing_every_five_minutes_while_idle(
     qapp, tmp_path, monkeypatch
 ):
-    """12 月 23 日：待机每 5 分钟触发一次 sing 并冒泡 1 分钟。"""
-    _freeze_start_date(monkeypatch, 12, 23)
+    """12 月 24 日：待机每 5 分钟触发一次 sing 并冒泡 1 分钟。"""
+    _freeze_start_date(monkeypatch, 12, 24)
     app = PetApp(root=_birthday_root(tmp_path, category="sing"))
-    now = datetime(2025, 12, 23, 9, 0, 0)
+    now = datetime(2025, 12, 24, 9, 0, 0)
     try:
         app.sprite.play_finished.emit("showup")
         assert app.behavior.state == "BIRTHDAY"
@@ -488,17 +488,49 @@ def test_dec_23_birthday_sing_every_five_minutes_while_idle(
 
         app.sprite.play_finished.emit("sing")
         assert app.behavior.state == "IDLE"
+        assert app.toast.isVisible() is False
         app._maybe_birthday_sing(now + timedelta(minutes=10))
         assert app.behavior.state == "SING"
     finally:
         app.shutdown()
 
 
+def test_birthday_sing_toast_hides_when_sing_times_out(qapp, tmp_path, monkeypatch):
+    """sing 到时回待机时就收起生日气泡，且不能误收之后出现的普通提醒。"""
+    _freeze_start_date(monkeypatch, 12, 24)
+    app = PetApp(root=_birthday_root(tmp_path, category="sing"))
+    now = datetime(2025, 12, 24, 9, 0, 0)
+    try:
+        app.sprite.play_finished.emit("showup")
+        app.behavior.tick(app.behavior._state_until)
+        assert app.behavior.state == "IDLE"
+        app._maybe_birthday_sing(now)
+        app._maybe_birthday_sing(now + timedelta(minutes=5))
+        assert app.behavior.state == "SING"
+        assert app.toast.isVisible() is True
+
+        app.behavior.tick(app.behavior._state_until)
+        assert app.behavior.state == "IDLE"
+        assert app.sprite._current_category != "sing"
+        assert app.toast.isVisible() is False
+
+        # 同一轮测试里再唱一次，并用普通提醒覆盖生日文字；sing 结束后普通提醒应继续显示。
+        app._maybe_birthday_sing(now + timedelta(minutes=10))
+        assert app.behavior.state == "SING"
+        app._show_toast("该喝水啦")
+        app.sprite.play_finished.emit("sing")
+        assert app.behavior.state == "IDLE"
+        assert app.toast.isVisible() is True
+        assert app.toast.current_text == "该喝水啦"
+    finally:
+        app.shutdown()
+
+
 def test_birthday_sing_requires_idle_state(qapp, tmp_path, monkeypatch):
     """到点时不是 idle 就不打断，等回到 idle 再唱。"""
-    _freeze_start_date(monkeypatch, 12, 23)
+    _freeze_start_date(monkeypatch, 12, 24)
     app = PetApp(root=_birthday_root(tmp_path, category="sing"))
-    now = datetime(2025, 12, 23, 9, 0, 0)
+    now = datetime(2025, 12, 24, 9, 0, 0)
     try:
         app.sprite.play_finished.emit("showup")
         assert app.behavior.state == "BIRTHDAY"
@@ -521,9 +553,9 @@ def test_birthday_sing_requires_idle_state(qapp, tmp_path, monkeypatch):
         app.shutdown()
 
 
-def test_birthday_sing_is_limited_to_dec_23(qapp, tmp_path, monkeypatch):
-    """只有 12 月 23 日才触发生日唱歌。"""
-    for month, day in ((12, 22), (12, 24)):
+def test_birthday_sing_is_limited_to_dec_24(qapp, tmp_path, monkeypatch):
+    """只有 12 月 24 日才触发生日唱歌。"""
+    for month, day in ((12, 23), (12, 25)):
         _freeze_start_date(monkeypatch, month, day)
         app = PetApp(root=_birthday_root(tmp_path / f"{month:02d}{day:02d}", category="sing"))
         now = datetime(2025, month, day, 9, 0, 0)
@@ -531,7 +563,7 @@ def test_birthday_sing_is_limited_to_dec_23(qapp, tmp_path, monkeypatch):
             app.sprite.play_finished.emit("showup")
             app._maybe_birthday_sing(now)
             app._maybe_birthday_sing(now + timedelta(minutes=5))
-            assert app.behavior.state == "IDLE"
+            assert app.behavior.state == ("IDLE" if day == 23 else "CHRISTMAS")
             assert app.toast.isVisible() is False
         finally:
             app.shutdown()
@@ -851,6 +883,23 @@ def test_apply_settings_keeps_runtime_vitals(qapp, tmp_path):
     assert app.config["modules"]["vitals"]["satiety"] == 90
     assert app.config["modules"]["vitals"]["mood"] == 90
     app.shutdown()
+
+
+def test_apply_settings_syncs_autostart(qapp, tmp_path, monkeypatch):
+    """设置面板保存的 autostart 要立即同步到系统启动项。"""
+    calls = []
+    monkeypatch.setattr(
+        pet_main, "sync", lambda want, command: calls.append((want, command)) or want
+    )
+    app = PetApp(root=build_root(tmp_path))
+    try:
+        cfg = copy.deepcopy(app.config)
+        cfg["autostart"] = True
+        app._apply_settings(cfg)
+        assert calls[-1][0] is True
+        assert app.config["autostart"] is True
+    finally:
+        app.shutdown()
 
 
 # ---------------------------------------------------------------- 状态卡接线

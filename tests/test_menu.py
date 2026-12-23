@@ -19,7 +19,6 @@ class Handlers:
         self.toggle_module = lambda key, on: self.calls.append(("module", key, on))
         self.pomodoro = lambda action: self.calls.append(("pomodoro", action))
         self.open_settings = lambda: self.calls.append(("settings",))
-        self.toggle_autostart = lambda: self.calls.append(("autostart",))
         self.quit = lambda: self.calls.append(("quit",))
         self.update_now = lambda: self.calls.append(("update_now",))
         self.stroll = lambda: self.calls.append(("stroll",))
@@ -45,22 +44,23 @@ def submenu_of(menu):
 
 
 def test_menu_top_level_items_and_mode_pair(qapp):
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     t = actions(m)
-    for name in ("显示 / 隐藏噜噜", "设置…", "开机自启", "退出"):
+    for name in ("显示 / 隐藏噜噜", "设置", "退出"):
         assert name in t
+    assert "开机自启" not in t
     assert "交互模式" in t and "穿透模式" in t
     assert t["交互模式"].isChecked() is True and t["穿透模式"].isChecked() is False
 
 
 def test_passthrough_state_reflected(qapp):
-    m = build_menu(None, MenuState(True, True, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, True, MODS, False), Handlers().__dict__)
     t = actions(m)
     assert t["穿透模式"].isChecked() is True and t["交互模式"].isChecked() is False
 
 
 def test_module_switches_are_checkable_and_match_state(qapp):
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     sub = actions(submenu_of(m))
     for label in ("番茄钟", "喝水提醒", "久坐提醒", "吃饭提醒", "整点报时"):
         assert sub[label].isCheckable() is True
@@ -69,7 +69,7 @@ def test_module_switches_are_checkable_and_match_state(qapp):
 
 def test_toggle_module_reports_new_state(qapp):
     h = Handlers()
-    m = build_menu(None, MenuState(True, False, False, MODS, False), h.__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), h.__dict__)
     pom = actions(submenu_of(m))["番茄钟"]
     pom.setChecked(True)
     pom.trigger()
@@ -82,7 +82,7 @@ def test_toggle_module_reports_new_state(qapp):
 
 def test_pomodoro_sub_actions_present(qapp):
     h = Handlers()
-    m = build_menu(None, MenuState(True, False, False, MODS, True), h.__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, True), h.__dict__)
     sub = actions(submenu_of(m))
     for label in ("开始 / 暂停", "跳过", "重置"):
         assert label in sub
@@ -90,12 +90,11 @@ def test_pomodoro_sub_actions_present(qapp):
     assert ("pomodoro", "skip") in h.calls
 
 
-def test_quit_and_autostart_handlers(qapp):
+def test_quit_handler(qapp):
     h = Handlers()
-    m = build_menu(None, MenuState(True, False, False, MODS, False), h.__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), h.__dict__)
     actions(m)["退出"].trigger()
-    actions(m)["开机自启"].trigger()
-    assert ("quit",) in h.calls and ("autostart",) in h.calls
+    assert ("quit",) in h.calls
 
 
 def test_ensure_tray_icon_from_transparent_asset_then_reuse(tmp_path):
@@ -119,7 +118,7 @@ def make_tray(qapp):
     built = []
 
     def factory():
-        menu = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+        menu = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
         built.append(menu)
         return menu
 
@@ -159,14 +158,14 @@ def test_tray_popup_menu_returns_false_without_factory_result(qapp):
 
 
 def test_update_item_absent_without_new_version(qapp):
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     assert not [t for t in actions(m) if t.startswith("立即更新到")]
 
 
 def test_update_item_present_and_triggers_handler(qapp):
     h = Handlers()
     m = build_menu(
-        None, MenuState(True, False, False, MODS, False, update_version="0.2.0"), h.__dict__
+        None, MenuState(True, False, MODS, False, update_version="0.2.0"), h.__dict__
     )
     t = actions(m)
     assert "立即更新到 0.2.0" in t
@@ -176,19 +175,19 @@ def test_update_item_present_and_triggers_handler(qapp):
 
 def test_update_item_sits_before_settings(qapp):
     m = build_menu(
-        None, MenuState(True, False, False, MODS, False, update_version="0.2.0"), Handlers().__dict__
+        None, MenuState(True, False, MODS, False, update_version="0.2.0"), Handlers().__dict__
     )
     order = [a.text().replace("&", "") for a in m.actions()]
-    assert order.index("立即更新到 0.2.0") < order.index("设置…")
+    assert order.index("立即更新到 0.2.0") < order.index("设置")
 
 
 def test_existing_five_arg_calls_still_work(qapp):
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
-    assert "设置…" in actions(m)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
+    assert "设置" in actions(m)
 
 
 def test_interact_submenu_holds_stroll_and_bubble(qapp):
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     assert "搞搞震" in actions(m)
     interact = actions(actions(m)["搞搞震"].menu())
     assert {"散步", "吹泡泡", "听歌"} <= set(interact)
@@ -196,26 +195,26 @@ def test_interact_submenu_holds_stroll_and_bubble(qapp):
 
 
 def test_interact_submenu_sits_after_tools_before_settings(qapp):
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     order = [a.text().replace("&", "") for a in m.actions()]
-    assert order.index("实用工具") < order.index("搞搞震") < order.index("设置…")
+    assert order.index("实用工具") < order.index("搞搞震") < order.index("设置")
 
 
 def test_stroll_triggers_handler(qapp):
     h = Handlers()
-    m = build_menu(None, MenuState(True, False, False, MODS, False), h.__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), h.__dict__)
     actions(actions(m)["搞搞震"].menu())["散步"].trigger()
     assert ("stroll",) in h.calls
 
 
 def test_bubble_and_music_trigger_handlers(qapp):
     h = Handlers()
-    m = build_menu(None, MenuState(True, False, False, MODS, False), h.__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), h.__dict__)
     actions(actions(m)["搞搞震"].menu())["吹泡泡"].trigger()
     assert ("bubble",) in h.calls
 
     h2 = Handlers()
-    m2 = build_menu(None, MenuState(True, False, False, MODS, False), h2.__dict__)
+    m2 = build_menu(None, MenuState(True, False, MODS, False), h2.__dict__)
     actions(actions(m2)["搞搞震"].menu())["听歌"].trigger()
     assert ("music",) in h2.calls
 
@@ -224,14 +223,14 @@ def test_activity_locks_other_menu_entries(qapp):
     for activity, available in (
         ("work", {"打工"}), ("sleep", {"睡觉"}), ("food", set()), ("play", set())
     ):
-        m = build_menu(None, MenuState(True, False, False, MODS, False, activity=activity), {})
+        m = build_menu(None, MenuState(True, False, MODS, False, activity=activity), {})
         items = actions(m)
         assert {k for k in ("搞搞震", "睡觉", "干饭", "打工") if items[k].isEnabled()} == available
 
 
 def test_food_items_show_price_and_disable_unaffordable(qapp):
     m = build_menu(
-        None, MenuState(True, False, False, MODS, False, foods=FOODS_STATE), Handlers().__dict__
+        None, MenuState(True, False, MODS, False, foods=FOODS_STATE), Handlers().__dict__
     )
     feed = actions(actions(m)["干饭"].menu())
     assert feed["汉堡（30 噜噜币）"].isEnabled() is True
@@ -241,7 +240,7 @@ def test_food_items_show_price_and_disable_unaffordable(qapp):
 def test_buy_food_reports_the_key(qapp):
     h = Handlers()
     m = build_menu(
-        None, MenuState(True, False, False, MODS, False, foods=FOODS_STATE), h.__dict__
+        None, MenuState(True, False, MODS, False, foods=FOODS_STATE), h.__dict__
     )
     actions(actions(m)["干饭"].menu())["汉堡（30 噜噜币）"].trigger()
     assert ("buy_food", "hamburger") in h.calls
@@ -249,7 +248,7 @@ def test_buy_food_reports_the_key(qapp):
 
 def test_soothe_triggers_handler(qapp):
     h = Handlers()
-    m = build_menu(None, MenuState(True, False, False, MODS, False), h.__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), h.__dict__)
     assert actions(m)["睡觉"].menu() is None
     actions(m)["睡觉"].trigger()
     assert ("soothe",) in h.calls
@@ -260,14 +259,14 @@ def work_menu(menu):
 
 
 def test_work_submenu_holds_clock_in_and_bricklay(qapp):
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     work = actions(work_menu(m))
     assert "上班" in work and "搬砖" in work
 
 
 def test_work_item_reflects_state_and_reports_change(qapp):
     h = Handlers()
-    m = build_menu(None, MenuState(True, False, False, MODS, False, working=True), h.__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False, working=True), h.__dict__)
     clock_in = actions(work_menu(m))["上班"]
     assert not actions(work_menu(m))["搬砖"].isEnabled()
     assert clock_in.isCheckable() is True and clock_in.isChecked() is True
@@ -278,7 +277,7 @@ def test_work_item_reflects_state_and_reports_change(qapp):
 def test_bricklay_item_reflects_state_and_reports_change(qapp):
     h = Handlers()
     m = build_menu(
-        None, MenuState(True, False, False, MODS, False, bricklaying=True), h.__dict__
+        None, MenuState(True, False, MODS, False, bricklaying=True), h.__dict__
     )
     bricklay = actions(work_menu(m))["搬砖"]
     assert not actions(work_menu(m))["上班"].isEnabled()
@@ -288,7 +287,7 @@ def test_bricklay_item_reflects_state_and_reports_change(qapp):
 
 
 def test_care_submenu_sits_after_interact_before_settings(qapp):
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     order = [a.text().replace("&", "") for a in m.actions()]
     assert "照顾噜噜" not in order
     assert order.index("搞搞震") < order.index("睡觉") < order.index("干饭") < order.index("打工")
@@ -296,7 +295,7 @@ def test_care_submenu_sits_after_interact_before_settings(qapp):
 
 def test_life_entries_use_matching_vital_icons(qapp):
     """搞搞震 / 睡觉 / 干饭 / 打工 带上前置图标，且与顶部数值图标同源。"""
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     items = actions(m)
     expected = {
         "搞搞震": "mood",
@@ -326,7 +325,7 @@ def header_of(menu):
 
 def test_menu_shows_vitals_header(qapp):
     m = build_menu(
-        None, MenuState(True, False, False, MODS, False, vitals=VITALS), Handlers().__dict__
+        None, MenuState(True, False, MODS, False, vitals=VITALS), Handlers().__dict__
     )
     header = header_of(m)
     assert header is not None
@@ -336,27 +335,27 @@ def test_menu_shows_vitals_header(qapp):
 
 def test_vitals_header_sits_on_top(qapp):
     m = build_menu(
-        None, MenuState(True, False, False, MODS, False, vitals=VITALS), Handlers().__dict__
+        None, MenuState(True, False, MODS, False, vitals=VITALS), Handlers().__dict__
     )
     assert isinstance(m.actions()[0].defaultWidget(), StatusHeader)
 
 
 def test_menu_without_vitals_has_no_header(qapp):
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     assert header_of(m) is None
 
 
 def test_vitals_header_follows_work_state(qapp):
     m = build_menu(
         None,
-        MenuState(True, False, False, MODS, False, working=True, vitals=(50, 50, 50, 10, 15)),
+        MenuState(True, False, MODS, False, working=True, vitals=(50, 50, 50, 10, 15)),
         Handlers().__dict__,
     )
     assert header_of(m).note_text() == "上班中 · 已赚 15"
 
 
 def test_menu_applies_card_style_sheet(qapp):
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     sheet = m.styleSheet()
     assert "QMenu::item" in sheet
     assert "QMenu::item:selected" in sheet
@@ -364,7 +363,7 @@ def test_menu_applies_card_style_sheet(qapp):
 
 def test_menu_cuts_rounded_corners(qapp):
     """圆角靠窗口 mask 切——QSS 里写 `border-radius` 会写坏堆，见 `ui.theme.menu_style`。"""
-    m = build_menu(None, MenuState(True, False, False, MODS, False), Handlers().__dict__)
+    m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     m.resize(200, 120)
     m.round_corners()
     mask = m.mask()
