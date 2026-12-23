@@ -11,8 +11,8 @@
 
 - 仓库（**公开**）：<https://github.com/zhuolk/momolulu>
 - 分支：`main` —— 发布直接推 `main`，自动更新只认 `main` 上的 `update/latest.json`
-- 当前版本：`0.3.2`（唯一来源 `pet/version.py` 的 `VERSION`）
-- 测试：422 个 pytest 用例全量通过
+- 当前版本：`0.3.3`（唯一来源 `pet/version.py` 的 `VERSION`）
+- 测试：443 个 pytest 用例全量通过
 - 本地构建：PyInstaller onedir 约 119 MB；分发 zip 约 52 MB。若旧程序占用 dist，可用 `tools_cli/build.py --out <独立目录>`。
 - 已具备自动更新：启动时探测远端 `latest.json`，有新版弹窗征得同意后下载整包自替换（详见「自动更新」）
 
@@ -130,6 +130,12 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   （避免画面死在末帧）、`stroll` 忽略（一圈走完由 `on_stroll_finished` 收尾，不能半路停下）、
   分类已被别的高优先级状态顶掉时忽略。
   注意 PyQt5 里 `loopCount` 是**属性不是 setter**，要写 `movie.loopCount = -1`。
+- **待机素材恢复**：`Sprite.play(category, *, resume=False, remember=True)` 按请求分类记住上次成功加载的素材，
+  `catalog.pick(..., preferred=...)` 只按现有轨道过滤结果仍把它选入候选时复用（沿用原有放宽规则）。
+  `Behavior` 只在待机被短暂打断（插播、拖拽、唤醒等）后回到**同一待机分类**时传 `resume=True`：
+  恢复打断前那一张并从第一帧重播；待机素材自身自然播完接着挑下一张、首次启动、切换待机分类、
+  缩放/热更重建仍随机。被记住的素材若已删除、停用或已不在候选里，就照常随机。
+  同名待机分类的打断（如整点报时）仍随机选提醒素材，但 `remember=False` 不会覆盖待机记忆；结束后恢复原图。
 - **是否启用由素材说了算**：`assets/categories.json` 的 `enabled` 字段（文件名 → bool）记录每张素材
   是否启用，缺省或非布尔值一律当**启用**（`catalog.enabled_of()`）。`false` 的素材：
   ① `catalog.pick()` 会把它滤掉，任何分类都不会挑中它（该分类因此可能只剩别的素材或返回 `None`）；
@@ -140,7 +146,8 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   （默认取分类名大写，`walk → WANDER`、`stroll → STROLL` 是特例）。几个「插播式」触发点：
   - `showup`：启动后首次露面（`main._start_ui`）与从贴边隐藏恢复（`_on_edge_hidden_changed`）
     各播一次，播完回待机。
-  - 12 月 23 日启动：开场 `showup` 播完后播 `birthday` 至多 1 分钟，到时回当前待机分类；
+  - 12 月 23 日启动：开场 `showup` 播完后播 `birthday` 至多 1 分钟，到时回当前待机分类
+    （期间待机分类未变则恢复打断前那一张并从第一帧重播）；
     不再把整日的默认待机分类替换为 `birthday`。当天处于 `IDLE` 时每 5 分钟触发一次 `sing`
     至多 1 分钟并冒泡「Happy Birthday to You ~」1 分钟（`main._maybe_birthday_sing`）；
     到点时不是 `IDLE` 就等回到 `IDLE` 再触发，非 12 月 23 日不触发。

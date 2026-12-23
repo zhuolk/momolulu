@@ -266,21 +266,29 @@ def pick(
     processed_dir: Path,
     track: str | None = None,
     rng: random.Random | None = None,
+    preferred: str | None = None,
 ) -> Path | None:
     """沿回退链选一个已存在且启用的素材；全链为空返回 None。
 
     索引整体为空（如 categories.json 丢失）时退化为扫描 processed_dir 兜底。
+    `preferred` 是上次实际选中的文件名：仅当它仍在当前回退链与轨道的候选中才复用，
+    否则照旧随机挑选。
     """
     processed_dir = Path(processed_dir)
     rng = rng or random.Random()
     categories = data.get("categories", {})
+
+    def _choose(candidates: Iterable[str]) -> Path:
+        if preferred in candidates:
+            return processed_dir / preferred
+        return processed_dir / rng.choice(sorted(candidates))
 
     for name in FALLBACK.get(category, (category, "idle", UNASSIGNED)):
         entry = categories.get(name) or {}
         candidates = existing_files(list(entry.get("files") or []), processed_dir)
         candidates = _playable(data, _filter_track(data, candidates, track))
         if candidates:
-            return processed_dir / rng.choice(sorted(candidates))
+            return _choose(candidates)
 
     if _catalog_is_empty(data):
         candidates = _filter_track(
@@ -288,5 +296,5 @@ def pick(
         )
         candidates = _playable(data, candidates)
         if candidates:
-            return processed_dir / rng.choice(sorted(candidates))
+            return _choose(candidates)
     return None

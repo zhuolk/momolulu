@@ -7,8 +7,18 @@ _AUTO_STATES = ("WANDER",)
 
 
 class FakeSprite:
-    def __init__(self): self.played = []; self.frozen = False
-    def play(self, category): self.played.append(category); return True
+    def __init__(self):
+        self.played = []
+        self.resume_flags = []
+        self.remember_flags = []
+        self.frozen = False
+
+    def play(self, category, *, resume=False, remember=True):
+        self.played.append(category)
+        self.resume_flags.append(resume)
+        self.remember_flags.append(remember)
+        return True
+
     def freeze(self): self.frozen = True
     def unfreeze(self): self.frozen = False
 
@@ -16,8 +26,10 @@ class FakeSprite:
 class NoSleepSprite(FakeSprite):
     """除 `sleep` 外都有素材（线上 `sleep` 分类目前是空的）。"""
 
-    def play(self, category):
+    def play(self, category, *, resume=False, remember=True):
         self.played.append(category)
+        self.resume_flags.append(resume)
+        self.remember_flags.append(remember)
         return category != "sleep"
 
 
@@ -79,8 +91,10 @@ def test_drag_freezes_current_frame_when_move_is_missing(qapp):
     """没有「被拎起来」的素材时定格当前那一帧，而不是换成占位图。"""
 
     class NoMoveSprite(FakeSprite):
-        def play(self, category):
-            return False if category == "move" else super().play(category)
+        def play(self, category, *, resume=False, remember=True):
+            if category == "move":
+                return False
+            return super().play(category, resume=resume, remember=remember)
 
     clock, sp = Clock(), NoMoveSprite()
     b = Behavior(sp, DEFAULTS, clock=clock)
@@ -132,8 +146,10 @@ def test_soothe_falls_back_to_the_loop_when_intro_is_missing(qapp):
     """没有入场素材时直接循环 `sleep2`。"""
 
     class NoIntroSprite(FakeSprite):
-        def play(self, category):
+        def play(self, category, *, resume=False, remember=True):
             self.played.append(category)
+            self.resume_flags.append(resume)
+            self.remember_flags.append(remember)
             return category != "sleep1"
 
     clock, sp = Clock(), NoIntroSprite()
@@ -255,8 +271,10 @@ def test_missing_sleep_asset_keeps_the_calm_cadence(qapp):
 def test_auto_action_skips_categories_without_assets(qapp):
     """抽到的分类没素材（`walk` 现在只有 lulu_006，且已 enable=false）就接着抽下一个，不能白等一整个间隔。"""
     class SparseSprite(FakeSprite):
-        def play(self, category):
+        def play(self, category, *, resume=False, remember=True):
             self.played.append(category)
+            self.resume_flags.append(resume)
+            self.remember_flags.append(remember)
             return category == "walk"
 
     clock, sp = Clock(), SparseSprite()
@@ -300,3 +318,122 @@ def test_stroll_finished_ignored_when_other_state_took_over(qapp):
     b.on_drag_started()
     b.on_stroll_finished()
     assert b.state == "DRAGGED"
+
+
+def test_interrupted_idle_resumes_same_asset(qapp):
+    b, sp, _ = make()
+    b.on_user_click()
+    b.on_play_finished("confuse")
+    assert b.state == "IDLE"
+    assert sp.played == ["idle", "confuse", "idle"]
+    assert sp.resume_flags == [False, False, True]
+
+
+def test_drag_returns_to_idle_with_resume(qapp):
+    b, sp, _ = make()
+    b.on_drag_started()
+    b.on_drag_finished()
+    assert sp.played[-1] == "idle" and sp.resume_flags[-1] is True
+
+
+def test_timeout_returns_to_idle_with_resume(qapp):
+    b, sp, clock = make()
+    b.request("eat", PRIORITY_MODULE, once=True, max_ms=3000)
+    clock.adv(seconds=4)
+    b.tick(clock())
+    assert sp.played[-1] == "idle" and sp.resume_flags[-1] is True
+
+
+def test_natural_idle_finish_picks_fresh_asset(qapp):
+    b, sp, _ = make()
+    b.on_play_finished("idle")
+    assert sp.played[-1] == "idle" and sp.resume_flags[-1] is False
+
+
+def test_starting_or_switching_idle_category_picks_fresh_asset(qapp):
+    b, sp, _ = make()
+    assert sp.resume_flags[-1] is False
+    b.set_idle_category("think")
+    assert sp.played[-1] == "think" and sp.resume_flags[-1] is False
+
+
+def test_nested_interruption_restores_original_idle(qapp):
+    b, sp, _ = make()
+    b.on_user_click()
+    b.on_fast_click()
+    b.on_play_finished("angry")
+    assert sp.played[-1] == "idle" and sp.resume_flags[-1] is True
+
+
+def test_idle_category_changed_during_interruption_does_not_resume(qapp):
+    b, sp, _ = make()
+    b.on_user_click()
+    b.set_idle_category("think")
+    b.on_play_finished("confuse")
+    assert sp.played[-1] == "think" and sp.resume_flags[-1] is False
+
+
+def test_idle_category_changed_away_and_back_during_interruption_does_not_resume(qapp):
+    b, sp, _ = make()
+    b.on_user_click()
+    b.set_idle_category("think")
+    b.set_idle_category("idle")
+    b.on_play_finished("confuse")
+    assert b.state == "IDLE"
+    assert sp.played[-1] == "idle" and sp.resume_flags[-1] is False
+
+
+def test_sleep_wake_through_awake_still_resumes_idle(qapp):
+    b, sp, _ = make()
+    assert b.request("sleep", PRIORITY_AUTO, once=False) is True
+    assert b.state == "SLEEP"
+    b.on_user_click()
+    assert b.state == "AWAKE" and sp.played[-1] == "awake"
+    b.on_play_finished("awake")
+    assert b.state == "IDLE"
+    assert sp.played[-1] == "idle" and sp.resume_flags[-1] is True
+
+
+def test_same_name_idle_interruption_is_fresh_and_then_resumes(qapp):
+    """整点报时等同名待机打断：报时自身随机且不记素材，超时回待机仍恢复并更新记忆。"""
+    b, sp, clock = make()
+    assert b.request("idle", PRIORITY_MODULE, once=True, max_ms=6000) is True
+    assert sp.played == ["idle", "idle"]
+    assert sp.resume_flags == [False, False]
+    assert sp.remember_flags == [True, False]
+
+    clock.adv(seconds=7)
+    b.tick(clock())
+    assert b.state == "IDLE"
+    assert sp.played == ["idle", "idle", "idle"]
+    assert sp.resume_flags == [False, False, True]
+    assert sp.remember_flags == [True, False, True]
+
+
+def test_same_name_idle_reminder_during_click_does_not_overwrite_original_idle(qapp):
+    """点击打断期间再被同名 idle 模块请求覆盖：提醒自身不记，回待机仍恢复最初待机。"""
+    b, sp, clock = make()
+    b.on_user_click()
+    assert b.request("idle", PRIORITY_MODULE, once=True, max_ms=6000) is True
+    assert sp.played[-1] == "idle"
+    assert sp.resume_flags[-1] is False and sp.remember_flags[-1] is False
+
+    clock.adv(seconds=7)
+    b.tick(clock())
+    assert b.state == "IDLE"
+    assert sp.played[-1] == "idle"
+    assert sp.resume_flags[-1] is True and sp.remember_flags[-1] is True
+
+
+def test_same_name_custom_idle_category_interruption_is_fresh_and_then_resumes(qapp):
+    """通用的同名待机分类打断（如 think）同样不记提醒素材，结束后恢复原待机素材。"""
+    b, sp, clock = make()
+    b.set_idle_category("think")
+    assert b.request("think", PRIORITY_MODULE, once=True, max_ms=6000) is True
+    assert sp.played[-1] == "think"
+    assert sp.resume_flags[-1] is False and sp.remember_flags[-1] is False
+
+    clock.adv(seconds=7)
+    b.tick(clock())
+    assert sp.played[-1] == "think"
+    assert sp.resume_flags[-1] is True and sp.remember_flags[-1] is True

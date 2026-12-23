@@ -64,6 +64,7 @@ class Behavior(QObject):
         self._state_until: datetime | None = None
         self._state_category: str | None = None
         self._idle_category = "idle"
+        self._resume_idle_category: str | None = None
         self._last_user_activity = clock()
         self._next_auto_at = clock()
         self._wander_chance: float | None = None
@@ -92,6 +93,7 @@ class Behavior(QObject):
         if category == self._idle_category:
             return
         self._idle_category = category
+        self._resume_idle_category = None
         if self._priority == PRIORITY_IDLE:
             self.request(category, PRIORITY_IDLE, once=False)
 
@@ -119,17 +121,27 @@ class Behavior(QObject):
         priority: int,
         once: bool = True,
         max_ms: int = _DEFAULT_MAX_MS,
+        resume: bool = False,
     ) -> bool:
         """请求播放某分类；被更高优先级状态挡住或素材缺失时返回 False。
 
         `once` 只影响状态持续时间（`once=True` 时最多 `max_ms` 后回待机）；
         素材到底循环还是只播一次，由素材自己的 `loops` 属性说了算。
+        `resume` 只由 `_to_idle()` 传入：短暂打断结束后回到原待机分类时恢复原素材。
+        高于待机优先级的同名待机分类请求（如整点报时）仍随机选图且不更新待机记忆。
         """
         if priority < self._priority:
             return False
         waking = self._state == SLEEP and category not in _SLEEP_CATEGORIES
-        if not self._sprite.play(category):
+        same_as_idle = priority > PRIORITY_IDLE and category == self._idle_category
+        if not self._sprite.play(
+            category,
+            resume=False if same_as_idle else resume,
+            remember=not same_as_idle,
+        ):
             return False
+        if priority > PRIORITY_IDLE:
+            self._remember_interrupted_idle()
         self._priority = priority
         self._state_category = category
         self._state_until = (
@@ -157,6 +169,7 @@ class Behavior(QObject):
 
     def on_drag_started(self) -> None:
         self._last_user_activity = self._clock()
+        self._remember_interrupted_idle()
         self._priority = PRIORITY_DRAG
         self._state_category = None
         self._state_until = None
@@ -242,11 +255,19 @@ class Behavior(QObject):
         self._state_until = self._clock() + timedelta(milliseconds=max_ms)
         self._set_state(AWAKE)
 
+    def _remember_interrupted_idle(self) -> None:
+        """离开待机前记下当前待机分类；打断期间换过分类则由 set_idle_category 清掉。"""
+        if self._priority == PRIORITY_IDLE and self._state == state_of(self._idle_category):
+            self._resume_idle_category = self._idle_category
+
     def _to_idle(self) -> None:
+        """回待机；仅当待机分类没换过时恢复打断前那张素材。"""
+        resume = self._resume_idle_category == self._idle_category
+        self._resume_idle_category = None
         self._priority = PRIORITY_IDLE
         self._state_category = None
         self._next_auto_at = self._clock() + timedelta(seconds=self._wander_gap())
-        self.request(self._idle_category, PRIORITY_IDLE, once=False)
+        self.request(self._idle_category, PRIORITY_IDLE, once=False, resume=resume)
 
     def _set_state(self, state: str) -> None:
         changed = state != self._state

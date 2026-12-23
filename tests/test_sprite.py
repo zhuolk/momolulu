@@ -1,12 +1,14 @@
 import os
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from PIL import Image
 from PyQt5.QtCore import QEvent, QPoint, Qt
 from PyQt5.QtGui import QMouseEvent, QMovie, QPixmap
 
-from pet.catalog import add_unassigned, default_categories, set_loop
+from pet.behavior import Behavior, PRIORITY_MODULE
+from pet.catalog import add_unassigned, default_categories, set_enabled, set_loop
 from pet.config import DEFAULTS
 from pet.sprite import Sprite, placeholder_pixmap, render_frame
 
@@ -135,6 +137,156 @@ def test_playing_the_same_asset_does_not_restart_it(qapp, tmp_path):
     movie = s.current_movie()
     s.play("idle")
     assert s.current_movie() is movie and movie.state() == QMovie.Running
+
+
+def test_resume_reuses_last_asset_of_requested_category(qapp, tmp_path, monkeypatch):
+    names = ("lulu_001.gif", "lulu_002.gif")
+    catalog = catalog_with(tmp_path, names=names)
+    calls = []
+    fresh_picks = iter(("lulu_001.gif", "lulu_002.gif"))
+
+    def fake_pick(data, category, processed_dir, track=None, rng=None, preferred=None):
+        calls.append((category, preferred))
+        if preferred is not None:
+            return processed_dir / preferred
+        if category == "confuse":
+            return processed_dir / "lulu_002.gif"
+        return processed_dir / next(fresh_picks)
+
+    monkeypatch.setattr("pet.sprite.pick", fake_pick)
+    s = Sprite(catalog, tmp_path, DEFAULTS)
+
+    assert s.play("idle") is True
+    first = s.current_movie()
+    assert s.play("confuse") is True       # 无 confuse 素材的调用仍走现有回退
+    assert s.play("idle", resume=True) is True
+    assert calls == [
+        ("idle", None), ("confuse", None), ("idle", "lulu_001.gif"),
+    ]
+    assert s.current_movie() is first
+    assert Path(first.fileName()).name == "lulu_001.gif"
+
+    # 自然新请求重新随机，并更新该分类的记忆
+    assert s.play("idle") is True
+    assert calls[-1] == ("idle", None)
+    assert Path(s.current_movie().fileName()).name == "lulu_002.gif"
+
+    # 释放影片缓存后，仍按记住的文件名重新加载同一张图
+    s.release_movies()
+    assert s.play("idle", resume=True) is True
+    assert calls[-1] == ("idle", "lulu_002.gif")
+    assert Path(s.current_movie().fileName()).name == "lulu_002.gif"
+
+
+def test_resume_without_memory_picks_fresh(qapp, tmp_path, monkeypatch):
+    """全新的 Sprite 恢复待机时没有记忆，交给 pick 正常随机挑选。"""
+    catalog = catalog_with(tmp_path)
+    calls = []
+
+    def fake_pick(data, category, processed_dir, track=None, rng=None, preferred=None):
+        calls.append((category, preferred))
+        return processed_dir / "lulu_001.gif"
+
+    monkeypatch.setattr("pet.sprite.pick", fake_pick)
+    s = Sprite(catalog, tmp_path, DEFAULTS)
+
+    assert s.play("idle", resume=True) is True
+    assert calls == [("idle", None)]
+    assert Path(s.current_movie().fileName()).name == "lulu_001.gif"
+
+
+def test_resume_restarts_same_running_movie_from_first_frame(qapp, tmp_path):
+    """打断分类回退到屏幕上的同一张待机图后，恢复待机仍要从第一帧重播。"""
+    s = Sprite(catalog_with(tmp_path), tmp_path, DEFAULTS)
+    assert s.play("idle") is True
+    movie = s.current_movie()
+    assert movie.jumpToFrame(1) is True
+    assert movie.currentFrameNumber() == 1
+
+    assert s.play("eat") is True  # eat 没有自有素材，回退到当前待机的同一文件
+    assert s.current_movie() is movie and movie.state() == QMovie.Running
+    assert movie.currentFrameNumber() == 1
+
+    assert s.play("idle", resume=True) is True
+    assert s.current_movie() is movie
+    assert movie.state() == QMovie.Running
+    assert movie.currentFrameNumber() == 0
+
+
+def test_resume_updates_memory_when_preferred_is_rejected(qapp, tmp_path):
+    """记忆的素材被停用后，恢复改播新素材，并用新文件更新记忆。"""
+    catalog = catalog_with(tmp_path, names=("lulu_001.gif", "lulu_002.gif"))
+    set_enabled(catalog, "lulu_002.gif", False)
+    s = Sprite(catalog, tmp_path, DEFAULTS)
+    assert s.play("idle") is True
+    assert Path(s.current_movie().fileName()).name == "lulu_001.gif"
+
+    set_enabled(catalog, "lulu_001.gif", False)
+    set_enabled(catalog, "lulu_002.gif", True)
+    assert s.play("idle", resume=True) is True
+    assert Path(s.current_movie().fileName()).name == "lulu_002.gif"
+
+    # 重新启用旧素材后释放缓存再恢复：必须按更新后的记忆选 lulu_002
+    set_enabled(catalog, "lulu_001.gif", True)
+    s.release_movies()
+    assert s.play("idle", resume=True) is True
+    assert Path(s.current_movie().fileName()).name == "lulu_002.gif"
+
+
+def test_remember_false_keeps_previous_memory_for_resume(qapp, tmp_path, monkeypatch):
+    """remember=False 的播放仍正常随机，但保留该分类原有记忆供后续恢复。"""
+    catalog = catalog_with(tmp_path, names=("lulu_001.gif", "lulu_002.gif"))
+    calls = []
+
+    def fake_pick(data, category, processed_dir, track=None, rng=None, preferred=None):
+        calls.append((category, preferred))
+        if preferred is not None:
+            return processed_dir / preferred
+        return processed_dir / ("lulu_001.gif" if len(calls) == 1 else "lulu_002.gif")
+
+    monkeypatch.setattr("pet.sprite.pick", fake_pick)
+    s = Sprite(catalog, tmp_path, DEFAULTS)
+
+    assert s.play("idle") is True
+    assert Path(s.current_movie().fileName()).name == "lulu_001.gif"
+
+    # 同名请求照常随机选到 002，但这次不更新 idle 的记忆
+    assert s.play("idle", remember=False) is True
+    assert calls[-1] == ("idle", None)
+    assert Path(s.current_movie().fileName()).name == "lulu_002.gif"
+
+    s.release_movies()
+    assert s.play("idle", resume=True) is True
+    assert calls[-1] == ("idle", "lulu_001.gif")
+    assert Path(s.current_movie().fileName()).name == "lulu_001.gif"
+
+
+def test_same_name_idle_interruption_keeps_original_idle_movie(qapp, tmp_path, monkeypatch):
+    """同名待机提醒随机播新图但不覆盖待机记忆，超时回待机仍恢复原待机图。"""
+    catalog = catalog_with(tmp_path, names=("lulu_001.gif", "lulu_002.gif"))
+    calls = []
+
+    def fake_pick(data, category, processed_dir, track=None, rng=None, preferred=None):
+        calls.append((category, preferred))
+        if preferred is not None:
+            return processed_dir / preferred
+        fresh_idle_count = sum(1 for c, p in calls if c == "idle" and p is None)
+        return processed_dir / ("lulu_001.gif" if fresh_idle_count == 1 else "lulu_002.gif")
+
+    monkeypatch.setattr("pet.sprite.pick", fake_pick)
+    s = Sprite(catalog, tmp_path, DEFAULTS)
+    b = Behavior(s, DEFAULTS)
+    b.start()
+    assert Path(s.current_movie().fileName()).name == "lulu_001.gif"
+
+    assert b.request("idle", PRIORITY_MODULE, once=True, max_ms=6000) is True
+    assert Path(s.current_movie().fileName()).name == "lulu_002.gif"
+    assert calls[-1] == ("idle", None)
+
+    b.tick(datetime.now() + timedelta(seconds=7))
+    assert b.state == "IDLE"
+    assert Path(s.current_movie().fileName()).name == "lulu_001.gif"
+    assert calls[-1] == ("idle", "lulu_001.gif")
 
 
 def test_movie_cache_bounded_and_switches_assets(qapp, tmp_path):

@@ -115,6 +115,53 @@ def test_pick_is_deterministic_with_seeded_rng(tmp_path):
     assert a.name == b.name
 
 
+def test_pick_reuses_preferred_asset_when_still_eligible(tmp_path):
+    prep(tmp_path, ("lulu_001.gif", "lulu_002.gif", "lulu_003.gif"))
+    d = default_categories()
+    d["categories"]["idle"]["files"] = [
+        "lulu_001.gif", "lulu_002.gif", "lulu_003.gif",
+    ]
+    for seed in (1, 2, 3):
+        picked = pick(
+            d, "idle", tmp_path, rng=random.Random(seed),
+            preferred="lulu_003.gif",
+        )
+        assert picked.name == "lulu_003.gif"
+    # confuse 没有独立素材，实际从 idle 回退，也优先该回退链里的上次文件
+    assert pick(
+        d, "confuse", tmp_path, rng=random.Random(1),
+        preferred="lulu_002.gif",
+    ).name == "lulu_002.gif"
+
+
+def test_pick_ignores_ineligible_preferred_asset(tmp_path):
+    names = ("lulu_001.gif", "lulu_002.gif", "lulu_003.gif")
+    prep(tmp_path, names)
+    d = default_categories()
+    d["categories"]["idle"]["files"] = list(names)
+
+    set_enabled(d, "lulu_003.gif", False)
+    assert pick(
+        d, "idle", tmp_path, rng=random.Random(1),
+        preferred="lulu_003.gif",
+    ).name in {"lulu_001.gif", "lulu_002.gif"}
+
+    d2 = default_categories()
+    d2["categories"]["idle"]["files"] = list(names)
+    set_track(d2, "lulu_003.gif", "card")
+    assert pick(
+        d2, "idle", tmp_path, track="transparent",
+        rng=random.Random(1), preferred="lulu_003.gif",
+    ).name in {"lulu_001.gif", "lulu_002.gif"}
+
+    d3 = default_categories()
+    d3["categories"]["idle"]["files"] = list(names)
+    assert pick(
+        d3, "idle", tmp_path, rng=random.Random(1),
+        preferred="lulu_999.gif",
+    ).name in set(names)
+
+
 def test_add_unassigned_avoids_duplicates():
     d = default_categories()
     add_unassigned(d, ["lulu_001.gif"], {"lulu_001.gif": "transparent"})

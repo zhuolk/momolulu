@@ -153,6 +153,7 @@ class Sprite(QWidget):
         self._movies: "OrderedDict[str, QMovie]" = OrderedDict()
         self._current_movie: QMovie | None = None
         self._current_category: str | None = None
+        self._last_asset_by_category: dict[str, str] = {}
         self._once_category: str | None = None
         self._current_pixmap: QPixmap | None = None
         self._frozen = False
@@ -327,7 +328,7 @@ class Sprite(QWidget):
             self._current_movie.stop()
         self.play_finished.emit(category)
 
-    def play(self, category: str) -> bool:
+    def play(self, category: str, *, resume: bool = False, remember: bool = True) -> bool:
         """按分类挑一个素材播放；素材缺失时显示占位图并返回 False。
 
         `self._track` 只用来表达「偏好哪条轨道」；渲染始终按被选中素材的实测轨道，
@@ -335,9 +336,18 @@ class Sprite(QWidget):
 
         循环与否由**素材自身**的 `loops` 属性决定，不理会调用方想要什么：可循环的素材
         一直播下去，标了「只能播一次」的素材播完最后一帧就停下并发 `play_finished`。
+
+        `resume=True` 时优先复用该分类上次成功加载的素材并从第一帧播放；
+        没有记忆则照常随机挑选。
+        `remember=False` 时本次成功播放不更新该分类的记忆（如同名待机分类的提醒插播），
+        选图与播放仍照常；默认更新记忆，供后续 `resume=True` 恢复。
         """
         wanted = None if self._track in (None, "auto") else self._track
-        path = pick(self._catalog, category, self._processed_dir, track=wanted)
+        preferred = self._last_asset_by_category.get(category) if resume else None
+        path = pick(
+            self._catalog, category, self._processed_dir,
+            track=wanted, preferred=preferred,
+        )
         if path is None:
             self._current_movie = None
             self._current_category = None
@@ -353,6 +363,8 @@ class Sprite(QWidget):
             self._show_placeholder()
             self.asset_missing.emit()
             return False
+        if remember:
+            self._last_asset_by_category[category] = path.name
 
         loopable = loops_of(self._catalog, path.name)
         # PyQt 里 loopCount 是属性（-1 = 一直循环）。注意 Qt 对 GIF 不认这个属性：
@@ -373,6 +385,9 @@ class Sprite(QWidget):
             self._current_movie = movie
             movie.start()
         elif movie.state() == QMovie.NotRunning:  # 只播一次的素材已播完：从头再播
+            movie.start()
+        elif resume:  # 打断分类回退到当前同一影片时，恢复也要从第一帧重播
+            movie.stop()
             movie.start()
         self._current_category = category
         self._on_frame_changed()

@@ -409,6 +409,30 @@ def test_click_and_fast_click_do_not_toast(qapp, tmp_path):
     app.shutdown()
 
 
+def test_click_interruption_resumes_the_same_idle_movie(qapp, tmp_path, monkeypatch):
+    """真实点击打断待机后，回待机应恢复点击前那张素材，而不是重新换一张。"""
+    app = PetApp(root=build_root(tmp_path))
+    try:
+        # 启动时先播 `showup`（无专属素材会回退到 `idle`），先让开场收尾回到真正的待机。
+        app.behavior.tick(datetime.now() + timedelta(seconds=9))
+        assert app.behavior.state == "IDLE"
+        original = Path(app.sprite.current_movie().fileName()).name
+        assert original in {"lulu_001.gif", "lulu_002.gif"}
+        other = "lulu_002.gif" if original == "lulu_001.gif" else "lulu_001.gif"
+
+        def fake_pick(data, category, processed_dir, track=None, rng=None, preferred=None):
+            return processed_dir / (preferred or other)
+
+        monkeypatch.setattr("pet.sprite.pick", fake_pick)
+        app.sprite.clicked.emit()
+        assert Path(app.sprite.current_movie().fileName()).name == other
+        app.behavior.on_play_finished("confuse")
+        assert app.behavior.state == "IDLE"
+        assert Path(app.sprite.current_movie().fileName()).name == original
+    finally:
+        app.shutdown()
+
+
 def test_module_notify_still_toasts(qapp, tmp_path):
     """保留的那条路径：模块到点提醒照旧冒泡。"""
     app = PetApp(root=build_root(tmp_path))
