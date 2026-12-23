@@ -9,8 +9,7 @@
         "lulu_010.gif",
         "lulu_018.gif",
         "lulu_023.gif",
-        "lulu_025.gif",
-        "lulu_034.gif"
+        "lulu_025.gif"
       ],
       "track": "auto"
     },
@@ -91,7 +90,8 @@
     },
     "sport": {
       "files": [
-        "lulu_004.gif"
+        "lulu_004.gif",
+        "lulu_034.gif"
       ],
       "track": "auto"
     },

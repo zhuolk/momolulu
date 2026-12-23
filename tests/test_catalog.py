@@ -274,6 +274,16 @@ def test_shipped_idle_move_assets_use_dedicated_directions():
     assert pick(data, "move-right", root / "processed").name == "lulu_019.gif"
 
 
+def test_shipped_sport_asset_is_ready_for_sit_reminder():
+    """久坐提醒的 sport 分类要用已启用的 lulu_034，不能再留在待机池。"""
+    root = Path(__file__).resolve().parents[1] / "assets"
+    data = load_categories(root / "categories.json")
+    assert "lulu_034.gif" in data["categories"]["sport"]["files"]
+    assert "lulu_034.gif" not in data["categories"]["idle"]["files"]
+    assert enabled_of(data, "lulu_034.gif") is True
+    assert pick(data, "sport", root / "processed").name == "lulu_034.gif"
+
+
 def test_pick_scan_fallback_also_skips_disabled(tmp_path):
     """索引整体为空、退化成扫目录时同样要跳过不启用的素材。"""
     prep(tmp_path, ("lulu_001.gif",))
