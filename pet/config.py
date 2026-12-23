@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 DEFAULTS: dict = {
-    "version": 5,
+    "version": 6,
     "pet": {
         "scale": 0.5,
         "pos": None,
@@ -21,11 +21,10 @@ DEFAULTS: dict = {
         "passthrough": False,
         "hide_on_fullscreen": True,
         "state_intervals": {
-            "idle_to_wander": [3300, 3900],
             "idle_to_move": 180,
             "idle_to_sleep": 1800,
         },
-        "idle_move_chance": 1.0,
+        "idle_move_chance": 0.4,
         "birthday": "12-24",
     },
     "modules": {
@@ -91,10 +90,6 @@ def _valid_edge_hide(value: object) -> bool:
     return value.get("side") in ("left", "right") and _is_int(value.get("y"))
 
 
-def _valid_interval(value: object) -> bool:
-    return _valid_pair(value) and all(v > 0 for v in value)
-
-
 def _valid_times(value: object) -> bool:
     return (
         isinstance(value, list)
@@ -131,7 +126,6 @@ def _valid_coins(value: object) -> bool:
 _SPECIAL = {
     "pet.pos": _valid_pos,
     "pet.edge_hide": _valid_edge_hide,
-    "pet.state_intervals.idle_to_wander": _valid_interval,
     "pet.idle_move_chance": _valid_chance,
     "pet.birthday": _valid_birthday,
     "modules.meal_reminder.times": _valid_times,
@@ -188,15 +182,10 @@ def _migrate(cfg: dict) -> dict:
         return cfg
     source_version = version if _is_int(version) else 0
     # 每一批迁移只对仍停留在旧默认值的字段生效，已升到对应版本的配置不重复迁移。
-    # v1–v3 → v4：待机小动作间隔 [30, 120] 秒 → 约 1 小时、自动入睡 900 → 1800 秒、
-    # 生日 12-23 → 12-24。
+    # v1–v3 → v4：自动入睡 900 → 1800 秒、生日 12-23 → 12-24。
     pet = cfg.get("pet")
     intervals = pet.get("state_intervals") if isinstance(pet, dict) else None
     if source_version < 4:
-        if isinstance(intervals, dict) and intervals.get("idle_to_wander") == [30, 120]:
-            intervals["idle_to_wander"] = copy.deepcopy(
-                DEFAULTS["pet"]["state_intervals"]["idle_to_wander"]
-            )
         if isinstance(intervals, dict) and intervals.get("idle_to_sleep") == 900:
             intervals["idle_to_sleep"] = DEFAULTS["pet"]["state_intervals"]["idle_to_sleep"]
         if isinstance(pet, dict) and pet.get("birthday") == "12-23":
@@ -210,6 +199,12 @@ def _migrate(cfg: dict) -> dict:
         and meal.get("times") == ["12:00", "18:30"]
     ):
         meal["times"] = copy.deepcopy(DEFAULTS["modules"]["meal_reminder"]["times"])
+    # v5 → v6：自动横穿的旧默认概率 100% → 40%；同时清掉已移除的定时自动 walk 间隔。
+    if source_version < 6:
+        if isinstance(pet, dict) and pet.get("idle_move_chance") == 1.0:
+            pet["idle_move_chance"] = DEFAULTS["pet"]["idle_move_chance"]
+        if isinstance(intervals, dict):
+            intervals.pop("idle_to_wander", None)
     cfg["version"] = DEFAULTS["version"]
     return cfg
 

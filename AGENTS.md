@@ -30,7 +30,7 @@
 
 ## 测试
 
-- 全量：`python -m pytest -q -p no:cacheprovider`（0.3.8 共 **524** 个用例）。
+- 全量：`python -m pytest -q -p no:cacheprovider`（1.0.0 共 **524** 个用例）。
 - 本机 **不打印 `N passed` 汇总行**，判断全绿看**退出码是否为 0**；
   用例数用 `--collect-only -q -p no:cacheprovider` 逐文件求和交叉确认。
 - 加 `-p no:cacheprovider` 避免在仓库留下 `.pytest_cache`。
@@ -58,7 +58,7 @@
   加分类要同时补 `FALLBACK` 回退链、`assets/categories.json`（`default_categories()` 会补齐）与触发点，
   并记得**行为机 / 模块 / `main.py` 的触发点要一起接**，再补测试（`tests/test_catalog.py` 有回退链断言）。
   `assets/assign_scenes.csv` 是场景需求表，不是运行时配置。`disable` 要删除对应触发点；
-  其他场景仍在用的分类或素材不能连带停用。待机小动作池只保留 `walk`。
+  其他场景仍在用的分类或素材不能连带停用。已移除定时自动待机小动作，`walk` 分类仅保留给显式请求。
 - **生活活动互斥**：`PetApp._activity()` 同时约束菜单和实际处理函数，拒绝的动作不能扣币、计薪或加心情。
   桌面吹泡泡是 `ui/bubbles.py` 的透明穿透窗口，不是文字提示 `Toast`；退出动作要收起特效并停计时器。
 - `prepare.py --rebuild` 会从 1 重新编号导致既有分类错位，**不要随意使用**。

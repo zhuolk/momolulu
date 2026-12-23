@@ -5,6 +5,7 @@ from pet.config import DEFAULTS, get, load_config, save_config, validate
 
 def test_defaults_match_spec():
     assert set(DEFAULTS) == {"version", "pet", "modules"}
+    assert DEFAULTS["version"] == 6
     assert set(DEFAULTS["modules"]) == {
         "pomodoro",
         "health_reminder",
@@ -15,11 +16,10 @@ def test_defaults_match_spec():
     }
     assert DEFAULTS["modules"]["meal_reminder"]["times"] == ["12:30", "18:50"]
     assert DEFAULTS["pet"]["state_intervals"] == {
-        "idle_to_wander": [3300, 3900],
         "idle_to_move": 180,
         "idle_to_sleep": 1800,
     }
-    assert DEFAULTS["pet"]["idle_move_chance"] == 1.0
+    assert DEFAULTS["pet"]["idle_move_chance"] == 0.4
     assert DEFAULTS["pet"]["birthday"] == "12-24"
     assert DEFAULTS["modules"]["health_reminder"]["enabled"] is True
     assert DEFAULTS["modules"]["pomodoro"]["enabled"] is False
@@ -103,23 +103,23 @@ def test_save_load_roundtrip_and_no_temp_left(tmp_path):
 
 
 def test_load_migrates_old_default_interval(tmp_path):
-    """v1 仍停留在旧默认值的待机间隔和入睡时长，载入时一起跟着新默认值走。"""
+    """v1 的入睡时长跟着新默认值走，已移除的自动 walk 间隔不再保留。"""
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"version": 1, "pet": {"state_intervals": {
         "idle_to_wander": [30, 120], "idle_to_sleep": 900}}}, ensure_ascii=False))
     cfg = load_config(p)
-    assert cfg["pet"]["state_intervals"]["idle_to_wander"] == [3300, 3900]
+    assert "idle_to_wander" not in cfg["pet"]["state_intervals"]
     assert cfg["pet"]["state_intervals"]["idle_to_sleep"] == 1800
     assert cfg["version"] == DEFAULTS["version"]
 
 
-def test_load_migration_keeps_user_custom_interval(tmp_path):
-    """迁移只改旧默认值：用户调过的待机间隔保留，没调过的入睡时长仍更新。"""
+def test_load_migration_drops_obsolete_wander_interval(tmp_path):
+    """自动 walk 已移除：旧配置里用户调过的间隔也清掉，其他旧默认照常迁移。"""
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"version": 1, "pet": {"state_intervals": {
         "idle_to_wander": [60, 300], "idle_to_sleep": 900}}}, ensure_ascii=False))
     cfg = load_config(p)
-    assert cfg["pet"]["state_intervals"]["idle_to_wander"] == [60, 300]
+    assert "idle_to_wander" not in cfg["pet"]["state_intervals"]
     assert cfg["pet"]["state_intervals"]["idle_to_sleep"] == 1800
     assert cfg["version"] == DEFAULTS["version"]
 
@@ -131,7 +131,7 @@ def test_v2_migration_updates_default_sleep_but_keeps_custom_sleep(tmp_path):
     cfg = load_config(old)
     assert cfg["pet"]["state_intervals"]["idle_to_sleep"] == 1800
     assert cfg["pet"]["state_intervals"]["idle_to_move"] == 180
-    assert cfg["pet"]["idle_move_chance"] == 1.0
+    assert cfg["pet"]["idle_move_chance"] == 0.4
     assert cfg["pet"]["birthday"] == "12-24"
     assert cfg["version"] == DEFAULTS["version"]
 
@@ -163,7 +163,7 @@ def test_v3_migration_moves_old_default_birthday_without_resetting_progress(tmp_
         },
     }, ensure_ascii=False))
     cfg = load_config(p)
-    assert cfg["version"] == 5
+    assert cfg["version"] == 6
     assert cfg["pet"]["birthday"] == "12-24"
     assert cfg["pet"]["scale"] == 1.25
     assert cfg["modules"]["vitals"]["mood"] == 42.5
@@ -177,7 +177,7 @@ def test_v3_migration_keeps_custom_birthday(tmp_path):
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"version": 3, "pet": {"birthday": "01-01"}}))
     cfg = load_config(p)
-    assert cfg["version"] == 5
+    assert cfg["version"] == 6
     assert cfg["pet"]["birthday"] == "01-01"
 
 
@@ -197,7 +197,7 @@ def test_v4_migration_updates_old_default_meal_times(tmp_path):
         "modules": {"meal_reminder": {"times": ["12:00", "18:30"]}},
     }, ensure_ascii=False))
     cfg = load_config(p)
-    assert cfg["version"] == 5
+    assert cfg["version"] == 6
     assert cfg["modules"]["meal_reminder"]["times"] == ["12:30", "18:50"]
     # 上一版的生日迁移不因版本再次升级而重复执行。
     assert cfg["pet"]["birthday"] == "12-23"
@@ -211,8 +211,33 @@ def test_v4_migration_keeps_custom_meal_times(tmp_path):
         "modules": {"meal_reminder": {"times": ["08:00", "20:15"]}},
     }, ensure_ascii=False))
     cfg = load_config(p)
-    assert cfg["version"] == 5
+    assert cfg["version"] == 6
     assert cfg["modules"]["meal_reminder"]["times"] == ["08:00", "20:15"]
+
+
+def test_v5_migration_updates_old_default_idle_move_chance(tmp_path):
+    """v5 仍停留在旧默认 100% 的自动横穿概率，升到 v6 时跟随新默认 40%。"""
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({
+        "version": 5,
+        "pet": {"idle_move_chance": 1.0, "state_intervals": {"idle_to_move": 180}},
+    }))
+    cfg = load_config(p)
+    assert cfg["version"] == 6
+    assert cfg["pet"]["idle_move_chance"] == 0.4
+    assert cfg["pet"]["state_intervals"]["idle_to_move"] == 180
+
+
+def test_idle_move_chance_migration_keeps_custom_and_is_one_shot(tmp_path):
+    """自定义概率不被迁移覆盖；已是 v6 时显式保留 100% 也不重复迁移。"""
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({"version": 5, "pet": {"idle_move_chance": 0.25}}))
+    cfg = load_config(p)
+    assert cfg["version"] == 6
+    assert cfg["pet"]["idle_move_chance"] == 0.25
+
+    p.write_text(json.dumps({"version": 6, "pet": {"idle_move_chance": 1.0}}))
+    assert load_config(p)["pet"]["idle_move_chance"] == 1.0
 
 
 def test_configurable_move_and_sleep_intervals_and_chance():
@@ -231,7 +256,7 @@ def test_configurable_move_and_sleep_intervals_and_chance():
     for bad in (-0.01, 1.01, True, "1", None):
         cfg = json.loads(json.dumps(DEFAULTS))
         cfg["pet"]["idle_move_chance"] = bad
-        assert validate(cfg)["pet"]["idle_move_chance"] == 1.0
+        assert validate(cfg)["pet"]["idle_move_chance"] == 0.4
 
     for bad in (0, -1, 1.5, "180", True):
         cfg = json.loads(json.dumps(DEFAULTS))

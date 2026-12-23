@@ -3,10 +3,6 @@ from datetime import datetime, timedelta
 from pet.behavior import Behavior, PRIORITY_AUTO, PRIORITY_MODULE, PRIORITY_USER
 from pet.config import DEFAULTS
 
-# 待机随机小动作可能落到的状态（`_AUTO_ACTIONS` 各分类的大写名）
-_AUTO_STATES = ("WANDER",)
-
-
 class FakeSprite:
     def __init__(self):
         self.played = []
@@ -227,14 +223,14 @@ def test_focus_mode_swaps_the_idle_category(qapp):
     assert b.state == "IDLE" and sp.played[-1] == "idle"
 
 
-def test_focus_mode_keeps_the_idle_machinery_alive(qapp):
-    """换成 `think` 后仍会到点自己触发小动作，不能把待机逻辑冻住。"""
+def test_focus_mode_does_not_auto_play_walk(qapp):
+    """换成 `think` 后只保持专注待机，到点也不会自动播放 walk。"""
     b, sp, clock = make()
     b.set_idle_category("think")
-    b.force_wander_chance(0.0)  # 专测待机小动作：别掷成睡觉
-    clock.adv(seconds=DEFAULTS["pet"]["state_intervals"]["idle_to_wander"][1] + 1)
+    b.force_wander_chance(0.0)  # 同时跳过自动入睡与横穿，专测 walk
+    clock.adv(seconds=3901)
     b.tick(clock())
-    assert b.state in _AUTO_STATES
+    assert b.state == "THINK" and "walk" not in sp.played
 
 
 def test_work_modes_never_auto_sleep(qapp):
@@ -289,16 +285,22 @@ def test_play_finished_from_a_stale_category_is_ignored(qapp):
     assert b.state == "DRAGGED"
 
 
-def test_auto_wander_after_interval_and_user_activity_resets_sleep_timer(qapp):
+def test_plain_idle_never_auto_plays_walk_and_user_activity_resets_sleep_timer(qapp):
+    """普通待机再久也不自动播放 walk；用户互动仍会重置自动入睡计时。"""
     b, sp, clock = make()
-    b.force_wander_chance(0.0)  # 先专测待机小动作：别掷成睡觉
-    clock.adv(seconds=DEFAULTS["pet"]["state_intervals"]["idle_to_wander"][1] + 1)
-    b.tick(clock())
-    assert b.state in _AUTO_STATES   # 待机小动作：现在只剩走路
+    b.force_wander_chance(0.0)  # 同时跳过自动入睡与横穿，专测 walk
+    for _ in range(6):
+        clock.adv(seconds=3901)
+        b.tick(clock())
+        assert b.state == "IDLE"
+    assert "walk" not in sp.played
+
     b.on_user_click(); b.on_play_finished("confuse")
-    b.force_wander_chance(1.0)      # 之后固定成「掷到睡觉」，验证 800s 还没到点
+    b.force_wander_chance(1.0)
     clock.adv(seconds=800); b.tick(clock())
-    assert b.state != "SLEEP"      # 用户操作重置了睡眠计时：800s < 900s 不应入睡
+    assert b.state != "SLEEP"
+    clock.adv(seconds=1001); b.tick(clock())
+    assert b.state == "SLEEP"
 
 
 def test_sleep_after_long_idle(qapp):
@@ -310,8 +312,8 @@ def test_sleep_after_long_idle(qapp):
     assert b.state == "SLEEP"
 
 
-def test_missing_sleep_asset_keeps_the_calm_cadence(qapp):
-    """没有睡觉素材时，不能每 tick 重掷：否则待满 15 分钟后动作会一个接一个连播。"""
+def test_missing_sleep_asset_never_falls_back_to_auto_walk(qapp):
+    """没有睡觉素材时保持待机，不会退回去自动播放已移除的 walk。"""
     clock, sp = Clock(), NoSleepSprite()
     b = Behavior(sp, DEFAULTS, clock=clock)
     b.start()
@@ -320,30 +322,11 @@ def test_missing_sleep_asset_keeps_the_calm_cadence(qapp):
     clock.adv(seconds=DEFAULTS["pet"]["state_intervals"]["idle_to_sleep"] + 1)
     for _ in range(50):
         b.tick(clock())
-    assert b.state == "IDLE"  # 仍按 idle_to_wander 的节奏，没有连环换动作
+    assert b.state == "IDLE" and "walk" not in sp.played
 
-    clock.adv(seconds=DEFAULTS["pet"]["state_intervals"]["idle_to_wander"][1] + 1)
+    clock.adv(seconds=3901)
     b.tick(clock())
-    assert b.state in _AUTO_STATES
-
-
-def test_auto_action_skips_categories_without_assets(qapp):
-    """抽到的分类没素材（`walk` 现在只有 lulu_006，且已 enable=false）就接着抽下一个，不能白等一整个间隔。"""
-    class SparseSprite(FakeSprite):
-        def play(self, category, *, resume=False, remember=True):
-            self.played.append(category)
-            self.resume_flags.append(resume)
-            self.remember_flags.append(remember)
-            return category == "walk"
-
-    clock, sp = Clock(), SparseSprite()
-    b = Behavior(sp, DEFAULTS, clock=clock)
-    b.start()
-    b.force_wander_chance(0.0)  # 别掷成睡觉
-
-    clock.adv(seconds=DEFAULTS["pet"]["state_intervals"]["idle_to_wander"][1] + 1)
-    b.tick(clock())
-    assert b.state == "WANDER"
+    assert b.state == "IDLE" and "walk" not in sp.played
 
 
 def test_stop_freezes_transitions(qapp):
@@ -704,23 +687,6 @@ def test_due_sleep_interrupts_a_move_that_is_still_in_progress(qapp):
     assert b.state == "SLEEP" and sp.played[-1] == "sleep"
 
 
-def test_finished_idle_move_does_not_push_back_the_auto_walk_timer(qapp):
-    """每 180 秒横穿一次不能不断重置小动作计时，否则随机走动永远轮不到。"""
-    b, sp, clock = make(direction="left")
-    b.force_wander_chance(1.0)
-    walk_at = clock() + timedelta(seconds=2)
-    b._next_auto_at = walk_at
-    clock.adv(seconds=180)
-    b.tick(clock())
-    assert b.state == "MOVE_LEFT"
-    b.on_idle_move_finished()
-    assert b._next_auto_at == walk_at
-
-    clock.adv(seconds=2)
-    b.tick(clock())
-    assert b.state == "WANDER"
-
-
 def test_low_vital_idle_is_sustained_without_repeat_requests(qapp):
     """数值低时是待机状态本身，不能按一次性表情几秒后自动消失。"""
     for category in ("unhappy-idle", "tired-idle", "hungry-idle"):
@@ -741,10 +707,8 @@ def test_low_vital_idle_is_sustained_without_repeat_requests(qapp):
         assert "walk" not in sp.played
 
 
-def test_low_vital_idle_suppresses_walks_but_can_still_sleep(qapp):
-    cfg = copy.deepcopy(DEFAULTS)
-    cfg["pet"]["state_intervals"]["idle_to_wander"] = [1, 2]
-    b, sp, clock = make(cfg, direction="left")
+def test_low_vital_idle_does_not_auto_walk_but_can_still_sleep(qapp):
+    b, sp, clock = make(direction="left")
     b.force_wander_chance(1.0)
     b.set_idle_category("hungry-idle")
 

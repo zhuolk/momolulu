@@ -1,23 +1,22 @@
 # 噜噜（momolulu）
 
 一只住在 Windows 桌面上的水豚挂件。无边框置顶窗口循环播放 GIF 动图，带行为状态机、
-自主走动、绕屏散步、贴边隐藏、鼠标穿透，以及番茄钟 / 喝水·久坐 / 吃饭 / 整点报时提醒，
+绕屏散步、贴边隐藏、鼠标穿透，以及番茄钟 / 喝水·久坐 / 吃饭 / 整点报时提醒，
 并支持启动时自动检查的素材热更与主程序自动更新。
 
 - 仓库：<https://github.com/zhuolk/momolulu>
-- 当前版本：`0.3.8`（见 `pet/version.py`）
+- 当前版本：`1.0.0`（见 `pet/version.py`）
 - 平台：Windows
 
 ## 特性
 
 - **GIF 动画挂件**：透明无边框、置顶，播放 `assets/processed/` 里的动图。
-- **待机与点击**：闲下来会做小动作、自动横穿或入睡，电脑连续锁屏满 3 分钟也会自动睡着；单击露出疑惑表情，快速连点则生气。
+- **待机与点击**：闲下来会自动横穿或入睡，电脑连续锁屏满 3 分钟也会自动睡着；单击露出疑惑表情，快速连点则生气。
 - **表情细节**：启动或从贴边隐藏恢复时播放 `showup`，结束后回到待机；
   正式睡着后被叫醒先演一次 `awake` 再回神；番茄钟专注期间一直「思考」（待机素材换成 `think`）；
   久坐提醒触发时动一动（`sport`）；拖拽时继续保持当前动画播放，不切换到其他素材。
   心情、活力或饱腹持续偏低时分别进入 `unhappy-idle`、`tired-idle`、`hungry-idle` 持续待机，
   回到警戒线以上才恢复普通待机，不弹文字提示。
-- **自主走动**：待机久了会在桌面上慢慢走（约 40px/s），碰到屏幕边缘折返并转身。
 - **待机自动横穿**：待机满 3 分钟后会按当前位置选方向，在所在屏的工作区里以约 70px/s 水平走到左缘或右缘，
   走完回待机；缺 `move-left` / `move-right` 对应素材时不会走。
 - **生日唱歌**：12 月 24 日处于待机状态时，每 5 分钟按 50% 几率播放一次 `sing` 并显示「Happy Birthday to You ~」气泡，持续 30 秒；没抽中则等下一轮，到点时不是待机则等回到待机再判定。`sing` 结束时，气泡同步收起。
@@ -103,13 +102,13 @@ python tools_cli/build.py              # 打包
 当前有 31 个动作分类，另有 `unassigned`；分类与回退规则见 `pet/catalog.py`。43 张 GIF 中启用 34 张。散步只用 `stroll`，待机横穿只用对应方向的 `move-left` / `move-right`，缺素材时不会走。饱腹偏低用 `hungry-idle`，暂与 `unhappy-idle` 共用 `lulu_032.gif`。
 
 待机节奏可在程序目录的 `config.json` 里调整（这些高级项不在设置面板展示）：
-`pet.state_intervals.idle_to_move`（横穿间隔，默认 180 秒）、`pet.idle_move_chance`（触发概率，默认 1.0）、
+`pet.state_intervals.idle_to_move`（横穿间隔，默认 180 秒）、`pet.idle_move_chance`（触发概率，默认 0.4）、
 `pet.state_intervals.idle_to_sleep`（自动入睡前需连续待机的秒数，默认 1800）。
 
 ## 开发
 
 ```powershell
-python -m pytest -q -p no:cacheprovider   # 0.3.8 共 524 个用例
+python -m pytest -q -p no:cacheprovider   # 1.0.0 共 524 个用例
 python tools_cli/build.py                 # 打包到 dist/momolulu/，产出 dist/momolulu-<版本>.zip 与 dist/latest.json
 ```
 

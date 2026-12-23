@@ -5,13 +5,13 @@
 ## 这是什么
 
 噜噜桌宠（打包名 `momolulu`）：Windows 桌面水豚挂件。PyQt5 无边框置顶窗口循环播放 GIF，
-带行为状态机、自主走动、绕屏散步、贴边隐藏、鼠标穿透双模式、托盘菜单，
+带行为状态机、绕屏散步、贴边隐藏、鼠标穿透双模式、托盘菜单，
 番茄钟 / 喝水·久坐 / 吃饭 / 整点报时提醒，生活数值（心情·活力·饱腹）与噜噜币（上班赚钱 + 商店喂食），
 以及启动时自动检查的素材热更与主程序自动更新。
 
 - 仓库（**公开**）：<https://github.com/zhuolk/momolulu>
 - 分支：`main` —— 发布直接推 `main`，自动更新只认 `main` 上的 `update/latest.json`
-- 当前版本：`0.3.8`（唯一来源 `pet/version.py` 的 `VERSION`）
+- 当前版本：`1.0.0`（唯一来源 `pet/version.py` 的 `VERSION`）
 - 测试：524 个 pytest 用例全量通过
 - 本地构建：PyInstaller onedir 约 119 MB；分发 zip 约 52 MB。若旧程序占用 dist，可用 `tools_cli/build.py --out <独立目录>`。
 - 已具备自动更新：启动时探测远端 `latest.json`，有新版弹窗征得同意后下载整包自替换（详见「自动更新」）
@@ -80,7 +80,7 @@ pet/                  核心层
   catalog.py          素材目录与分类读取；找不到目标分类时按 FALLBACK 链回退
   sprite.py           无边框窗口 + GIF 播放 + 拖拽/连点/穿透 + 贴边条渲染 + moved 信号
   behavior.py         行为状态机（idle/walk/stroll/sleep/eat/... 与优先级）
-  wander.py           自主走动（WANDER 期间水平挪 4px/100ms，碰边缘折返 + 镜像转身）
+  wander.py           walk 位移支持（WANDER 期间水平挪 4px/100ms，碰边缘折返 + 镜像转身）
   idle_move.py        待机自动横穿（IDLE 到点在所在屏工作区内水平走到边缘，不改变纵坐标）
   stroll.py           绕屏散步（STROLL 期间沿工作区边缘逆时针走一圈，四角各转 90°）
   edge_hide.py        贴边隐藏（缩进屏幕外，只露 24px 桔子窄条）
@@ -147,10 +147,11 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   ① `catalog.pick()` 会把它滤掉，任何分类都不会挑中它（该分类因此可能只剩别的素材或返回 `None`）；
   ② `build.py` 打包时跳过它（不进产物 `assets/processed/`，也不进 `latest.json` 的 `assets.files`）。
   改启用标记走 `assign.py` 清单第 4 列，别手改 json。
-- **行为状态机**：待机小动作只保留 `walk`，普通待机久了会按概率尝试自动入睡；待机期间还另有定时自动横穿。
+- **行为状态机**：普通待机久了会按概率尝试自动入睡；待机期间还另有定时自动横穿。
+  已移除到点自动播放 `walk` 的定时逻辑，`walk` 分类和 `WANDER` 位移能力仅保留给显式请求。
   数值持续低于 `low_threshold` 时分别切到 `unhappy-idle`（心情）/ `tired-idle`（活力）/
   `hungry-idle`（饱腹），由行为机以普通待机优先级持续展示，回到 `warn_threshold` 以上才解除；
-  多项同时偏低按心情→活力→饱腹的顺序取首个。低值期间不随机 `walk`、不自动横穿，仍可到点自动入睡，
+  多项同时偏低按心情→活力→饱腹的顺序取首个。低值期间不自动横穿，仍可到点自动入睡，
   短暂打断后可回到同一低值待机分类。低值不再用一次性表情动画，也不弹文字气泡。
   状态常量 `IDLE` / `DRAGGED` / `WANDER` / `STROLL` / `MOVE_LEFT` / `MOVE_RIGHT` / `SLEEP_PENDING` / `SLEEP` / `AWAKE`，
   分类到状态的映射见 `_STATE_NAMES`（默认取分类名大写，`walk → WANDER`、`stroll → STROLL` 是特例，
@@ -183,7 +184,7 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
     锁屏状态看 `WTSINFOEX_LEVEL1_W.SessionFlags`（0 锁、1 未锁），**不是**同结构里表示连接状态的
     `SessionState`；Windows 7 / Server 2008 R2 的该标志有历史反向缺陷，不支持。固定 3 分钟，暂不进
     `config.json` 或设置面板。
-  - 专注、上班、搬砖分别将待机分类切为 `think`、`work`、`bricklay`；期间可自主走动，不会自动入睡。
+   - 专注、上班、搬砖分别将待机分类切为 `think`、`work`、`bricklay`；期间不会自动入睡或自动横穿。
    - 拖拽：`on_drag_started` 进入 `DRAGGED`，保持当前动画继续播放，不切换到旧的 `move` 分类；松手后按短暂打断窗口恢复待机素材。
   - `sport`：久坐提醒触发时播（`modules/health_reminder.py` 的 SIT 表情分类）。
 - **贴边隐藏** `pet/edge_hide.py`：拖到屏幕左右边缘、窗口边缘触碰到屏幕边缘后松手即缩进屏幕外，只露 **24px** 桔子窄条
@@ -198,18 +199,20 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   且深合并时**旧值优先**——直接改 `DEFAULTS` 只对新机器生效。
 - **配置版本迁移**：`DEFAULTS["version"]` 一变，`load_config` 就会跑 `pet/config.py` 的 `_migrate()`，
   按版本号补上历史默认值改动。**只迁移仍停留在旧默认值的字段**，用户自己调过的值保留；迁完写上当前版本号，
-  所以是**一次性**的。v1–v3 → v4：待机小动作间隔旧默认 `[30, 120]` 秒 → `[3300, 3900]` 秒，
-  自动入睡旧默认 `900` 秒 → `1800` 秒，生日旧默认 `12-23` → `12-24`；
-  v4 → v5：吃饭提醒旧默认 `["12:00", "18:30"]` → `["12:30", "18:50"]`。
+  所以是**一次性**的。v1–v3 → v4：自动入睡旧默认 `900` 秒 → `1800` 秒，
+  生日旧默认 `12-23` → `12-24`；
+  v4 → v5：吃饭提醒旧默认 `["12:00", "18:30"]` → `["12:30", "18:50"]`；
+  v5 → v6：自动横穿旧默认概率 `1.0` → `0.4`，并清掉已移除的 `idle_to_wander`。
   每批迁移只对对应旧版本执行，只动仍停留在旧默认值的字段，不动数值系统进度；
   用户自己调过的生日、吃饭提醒时刻保留。
-  `DEFAULTS` 还包含 `pet.state_intervals.idle_to_move=180`、`pet.idle_move_chance=1.0`
+  `DEFAULTS` 还包含 `pet.state_intervals.idle_to_move=180`、`pet.idle_move_chance=0.4`
   （这两个字段由深合并/校验补默认值，不在设置面板暴露）。
 - **素材外置**：`assets/` 与 exe 平级存放，换素材只需替换 `assets/`（改代码或素材后仍需重新打包）。
   打包时 `build.py` 会用 `_DEV_ONLY` 排除开发期产物（`.index.json` / `id_map.csv` /
   `prepare_report.json` / `contact_sheet_*.png`），`assets/` 里只剩运行期必需文件。
-- **自主走动** `pet/wander.py`：`WANDER` 状态期间每 100ms 水平挪 4px（约 40px/s），碰屏幕左右缘
-  折返并把噜噜镜像转身。它只负责位移，走路的 GIF 由 `Behavior` 按 `walk` 分类播。
+- **walk 位移** `pet/wander.py`：显式请求 `walk` 进入 `WANDER` 后每 100ms 水平挪 4px（约 40px/s），
+  碰屏幕左右缘折返并把噜噜镜像转身。它只负责位移，走路的 GIF 由 `Behavior` 按 `walk` 分类播。
+  定时自动 `walk` 已移除，普通待机不会触发它。
 - **绕屏散步** `pet/stroll.py`：右键菜单「搞搞震 ▸ 散步」触发。`STROLL` 状态期间每 100ms
   走 8px（约 80px/s）。起步先瞬移到当前屏右下角，再逆时针绕**工作区**边缘一圈：
   右边向上 → 顶边向左 → 左边向下 → 底边向右 → 回右下角。
@@ -221,7 +224,7 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   `availableGeometry()`，否则底边那段会走进任务栏那条带里被压住看不见（任务栏同为置顶层）。
   用哪块屏仍按**整屏**矩形判断——噜噜卡在任务栏带里时工作区判定不到它。
 - **待机自动横穿** `pet/idle_move.py`：只在状态 `IDLE` 且待机分类为 `idle` 时由 `Behavior.tick()` 触发。
-  待机满 `pet.state_intervals.idle_to_move`（默认 180 秒）掷一次 `pet.idle_move_chance`（默认 1.0），
+  待机满 `pet.state_intervals.idle_to_move`（默认 180 秒）掷一次 `pet.idle_move_chance`（默认 0.4），
   成功后请求对应方向的 `move-left` / `move-right`（`PRIORITY_AUTO`、`once=False`，一直播到回待机）。
   `direction_for()` 先用**整屏**矩形选所在屏，再看窗口中心在该屏 `availableGeometry()` 中线的左/右半边：
   中心在中线及右边往左，否则往右。向左固定用 `lulu_014.gif`（已从待机池移除），向右固定用
@@ -231,9 +234,9 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
   `move-left` / `move-right` 都**不回退**到别的分类，
   缺素材就放弃这次横穿。拖拽、进入其他状态或贴边隐藏时 `main._on_tick()` 调 `idle_mover.stop()`，
   立即停位移并恢复朝向、不触发完成回调。横穿途中到点的自动入睡可以直接打断它；
-  `_to_idle(preserve_next_auto=True)` 只在横穿结束时保留原有随机小动作计时，避免每三分钟重置一次把 `walk` 饿死。
+  横穿结束回到待机后，重新按 `idle_to_move`（默认 180 秒）计时。
 - **气泡跟随**：`main` 里 `_follow_toast` 订阅 `Sprite.moved`（只在坐标真变时发），
-  拖拽 / 自主走动 / 散步 / 贴边滑出等**所有**位移场景都会同步气泡。
+  拖拽 / 走动 / 散步 / 贴边滑出等**所有**位移场景都会同步气泡。
   不要在各个交互函数里分别补气泡位置——加一处新的位移逻辑时容易漏。
 - **数值状态卡** `ui/status_card.py`：另一条自绘顶层窗（和 `toast.py` 同套路：
   `Qt.Tool | FramelessWindowHint | WindowStaysOnTopHint | WindowTransparentForInput` + 半透明 + 不激活），
@@ -325,7 +328,7 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
 
 ```powershell
 cd momolulu
-python -m pytest -q -p no:cacheprovider   # 全量测试，期望 524 项且退出码 0（本机不打印汇总行）
+python -m pytest -q -p no:cacheprovider   # 全量测试，期望 526 项且退出码 0（本机不打印汇总行）
 python tools_cli/build.py                 # 打包到 dist/momolulu/，并产出 dist/momolulu-<版本>.zip 与 dist/latest.json
 python tools_cli/prepare.py               # 素材预处理
 python tools_cli/contact_sheet.py         # 生成预览接触表
@@ -344,8 +347,6 @@ python tools_cli/assign.py assets/assign.csv --prune      # 按清单落盘，�
   生日文字气泡同步收起，之后出现的普通提醒气泡不受影响。上下班、搬砖、入睡、喂食（含噜噜币不足）
   与心情 / 活力 / 饱腹偏低不再弹文字气泡，数值偏低改用持续低值待机。
   桌面泡泡由独立的透明穿透窗口绘制，隐藏、拖动或退出时收起。
-- **自主走动**：`idle` 待久了会随机切到 `walk`，噜噜自己在桌面上慢慢走（约 40px/s），
-  走到屏幕边缘折返；走动时气泡一路跟随。
 - **绕屏散步**：右键菜单「搞搞震 ▸ 散步」触发。噜噜先瞬移到当前屏右下角，再沿**工作区**边缘
   逆时针走一圈（约 80px/s），四个拐角各逆时针转 90° 保持脚贴边，走完落回待机；
   中途拖拽即中止散步。底边那段踩在任务栏上沿，不会走进任务栏区域。

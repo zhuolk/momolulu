@@ -40,8 +40,6 @@ _STATE_NAMES = {
     "sleep1": SLEEP_PENDING,
     "sleep2": SLEEP_PENDING,
 }
-# 待机时可能触发的小动作（顺序尝试，抽到的分类没素材就试下一个）
-_AUTO_ACTIONS = ("walk",)
 _SLEEP_CHANCE = 0.5
 _DEFAULT_MAX_MS = 8000
 _RESUME_MAX_MS = 15000  # 超过这个时间视为新场景，待机素材重新随机
@@ -89,7 +87,6 @@ class Behavior(QObject):
         self._resume_idle_category: str | None = None
         self._resume_idle_at: datetime | None = None
         self._last_user_activity = clock()
-        self._next_auto_at = clock()
         self._idle_move_due: datetime | None = None
         self._wander_chance: float | None = None
         self._stopped = True
@@ -115,7 +112,6 @@ class Behavior(QObject):
         self._stopped = False
         now = self._clock()
         self._last_user_activity = now
-        self._next_auto_at = now + timedelta(seconds=self._wander_gap())
         self._idle_move_due = self._next_idle_move_at(now)
         self.request(self._idle_category, PRIORITY_IDLE, once=False)
 
@@ -254,8 +250,7 @@ class Behavior(QObject):
     def on_idle_move_finished(self) -> None:
         """自动横穿走到工作区边缘：回待机（仅当当前状态仍是横穿驱动的）。"""
         if self._state in (MOVE_LEFT, MOVE_RIGHT):
-            # 横穿只是待机期间的小插曲，不能因此把原本的随机走动一直往后推。
-            self._to_idle(preserve_next_auto=True)
+            self._to_idle()
 
     # ------------------------------------------------------------ 推进
 
@@ -279,12 +274,7 @@ class Behavior(QObject):
         if self._idle_category in _RESTING_CATEGORIES and idle_seconds >= self._sleep_after():
             if self._chance(_SLEEP_CHANCE) and self.request("sleep", PRIORITY_AUTO, once=False):
                 return
-            # 掷到不睡、或压根没有睡觉素材（`request` 返回 False）：按常规节奏走小动作。
-            # 「到点就无脑动一下」加上每 tick 重掷，会让动作一个接一个连播（看着像抽搐）。
-        if self._state in (MOVE_LEFT, MOVE_RIGHT):
-            return  # 横穿途中只允许被到点的自动入睡打断，不在这里另起小动作
-        if self._idle_category in VITAL_IDLE_CATEGORIES:
-            return  # 低值待机是持续状态，不叠播随机走路；到点入睡已在上方处理
+            # 掷到不睡、或没有睡觉素材：保持当前待机，后续到点再判定。
         if self._state == IDLE and self._idle_category == "idle":
             if self._idle_move_due is None:
                 self._idle_move_due = self._next_idle_move_at(now)
@@ -297,25 +287,12 @@ class Behavior(QObject):
                     and self.request(f"move-{direction}", PRIORITY_AUTO, once=False)
                 ):
                     return
-        if now >= self._next_auto_at:
-            self._auto_action(now)
 
     # ------------------------------------------------------------ 内部
 
     def force_wander_chance(self, p: float) -> None:
-        """测试钩子：把自动行为里的随机判定固定为概率 p（1.0 = 必定触发）。"""
+        """测试钩子：把自动入睡或自动横穿的随机判定固定为概率 p。"""
         self._wander_chance = float(p)
-
-    def _auto_action(self, now: datetime) -> None:
-        """做一次待机小动作。
-
-        抽到的分类没素材就接着试下一个，否则这一轮会白等一整个 `idle_to_wander` 间隔。
-        间隔先排上，避免每一 tick 重来。
-        """
-        self._next_auto_at = now + timedelta(seconds=self._wander_gap())
-        for category in _AUTO_ACTIONS:
-            if self.request(category, PRIORITY_AUTO, once=True):
-                return
 
     def _insert_awake(self, max_ms: int) -> None:
         """刚睡醒：插播一次「醒觉」，播完（或到时）再回待机。
@@ -341,7 +318,7 @@ class Behavior(QObject):
             self._resume_idle_category = self._idle_category
             self._resume_idle_at = self._clock()
 
-    def _to_idle(self, *, preserve_next_auto: bool = False) -> None:
+    def _to_idle(self) -> None:
         """回待机；仅当分类没换且离开未超过短暂打断窗口时恢复原素材。"""
         now = self._clock()
         resume = (
@@ -354,8 +331,6 @@ class Behavior(QObject):
         self._priority = PRIORITY_IDLE
         self._state_category = None
         self._sleep_loop_until = None
-        if not preserve_next_auto:
-            self._next_auto_at = now + timedelta(seconds=self._wander_gap())
         self._idle_move_due = self._next_idle_move_at(now)
         self.request(self._idle_category, PRIORITY_IDLE, once=False, resume=resume)
 
@@ -369,11 +344,6 @@ class Behavior(QObject):
         threshold = p if self._wander_chance is None else self._wander_chance
         return self._rng.random() < threshold
 
-    def _wander_gap(self) -> float:
-        interval = get(self._config, "pet.state_intervals.idle_to_wander", [30, 120])
-        low, high = float(interval[0]), float(interval[1])
-        return self._rng.uniform(low, high)
-
     def _sleep_after(self) -> float:
         return float(get(self._config, "pet.state_intervals.idle_to_sleep", 1800))
 
@@ -386,4 +356,4 @@ class Behavior(QObject):
         return float(get(self._config, "pet.state_intervals.idle_to_move", 180))
 
     def _idle_move_chance(self) -> float:
-        return float(get(self._config, "pet.idle_move_chance", 1.0))
+        return float(get(self._config, "pet.idle_move_chance", 0.4))
