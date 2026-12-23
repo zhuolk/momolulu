@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 DEFAULTS: dict = {
-    "version": 4,
+    "version": 5,
     "pet": {
         "scale": 0.5,
         "pos": None,
@@ -32,7 +32,7 @@ DEFAULTS: dict = {
         "pomodoro": {"enabled": False, "focus_min": 25, "break_min": 5},
         "health_reminder": {"enabled": True, "water_enabled": True, "sit_enabled": True,
                             "water_min": 45, "sit_min": 60, "snooze_min": 10},
-        "meal_reminder": {"enabled": True, "times": ["12:00", "18:30"]},
+        "meal_reminder": {"enabled": True, "times": ["12:30", "18:50"]},
         "hourly_chime": {"enabled": False},
         # 生活数值：0~100，只按「在线时间」衰减（进程没跑的那段不扣）
         "vitals": {
@@ -186,20 +186,30 @@ def _migrate(cfg: dict) -> dict:
     version = cfg.get("version")
     if _is_int(version) and version >= DEFAULTS["version"]:
         return cfg
-    # 旧版本 → v4：只把仍停留在旧默认值的字段更新成新默认值。
-    # - 待机小动作间隔：[30, 120] 秒 → 约 1 小时；
-    # - 自动入睡：900 秒 → 1800 秒。
-    # - 生日：12-23 → 12-24。
+    source_version = version if _is_int(version) else 0
+    # 每一批迁移只对仍停留在旧默认值的字段生效，已升到对应版本的配置不重复迁移。
+    # v1–v3 → v4：待机小动作间隔 [30, 120] 秒 → 约 1 小时、自动入睡 900 → 1800 秒、
+    # 生日 12-23 → 12-24。
     pet = cfg.get("pet")
     intervals = pet.get("state_intervals") if isinstance(pet, dict) else None
-    if isinstance(intervals, dict) and intervals.get("idle_to_wander") == [30, 120]:
-        intervals["idle_to_wander"] = copy.deepcopy(
-            DEFAULTS["pet"]["state_intervals"]["idle_to_wander"]
-        )
-    if isinstance(intervals, dict) and intervals.get("idle_to_sleep") == 900:
-        intervals["idle_to_sleep"] = DEFAULTS["pet"]["state_intervals"]["idle_to_sleep"]
-    if isinstance(pet, dict) and pet.get("birthday") == "12-23":
-        pet["birthday"] = DEFAULTS["pet"]["birthday"]
+    if source_version < 4:
+        if isinstance(intervals, dict) and intervals.get("idle_to_wander") == [30, 120]:
+            intervals["idle_to_wander"] = copy.deepcopy(
+                DEFAULTS["pet"]["state_intervals"]["idle_to_wander"]
+            )
+        if isinstance(intervals, dict) and intervals.get("idle_to_sleep") == 900:
+            intervals["idle_to_sleep"] = DEFAULTS["pet"]["state_intervals"]["idle_to_sleep"]
+        if isinstance(pet, dict) and pet.get("birthday") == "12-23":
+            pet["birthday"] = DEFAULTS["pet"]["birthday"]
+    # v4 → v5：吃饭提醒的旧默认时刻 12:00 / 18:30 → 12:30 / 18:50，自定义时刻保留。
+    modules = cfg.get("modules")
+    meal = modules.get("meal_reminder") if isinstance(modules, dict) else None
+    if (
+        source_version < 5
+        and isinstance(meal, dict)
+        and meal.get("times") == ["12:00", "18:30"]
+    ):
+        meal["times"] = copy.deepcopy(DEFAULTS["modules"]["meal_reminder"]["times"])
     cfg["version"] = DEFAULTS["version"]
     return cfg
 

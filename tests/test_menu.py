@@ -62,32 +62,36 @@ def test_passthrough_state_reflected(qapp):
 def test_module_switches_are_checkable_and_match_state(qapp):
     m = build_menu(None, MenuState(True, False, MODS, False), Handlers().__dict__)
     sub = actions(submenu_of(m))
-    for label in ("番茄钟", "喝水提醒", "久坐提醒", "吃饭提醒", "整点报时"):
+    for label in ("喝水提醒", "久坐提醒", "吃饭提醒", "整点报时"):
         assert sub[label].isCheckable() is True
-    assert sub["喝水提醒"].isChecked() is True and sub["番茄钟"].isChecked() is False
+    assert sub["喝水提醒"].isChecked() is True
+    assert sub["番茄钟"].isCheckable() is False
+    assert sub["番茄钟"].menu() is not None
 
 
 def test_toggle_module_reports_new_state(qapp):
     h = Handlers()
     m = build_menu(None, MenuState(True, False, MODS, False), h.__dict__)
-    pom = actions(submenu_of(m))["番茄钟"]
-    pom.setChecked(True)
-    pom.trigger()
-    assert ("module", "pomodoro", True) in h.calls
     sit = actions(submenu_of(m))["久坐提醒"]
     sit.setChecked(False)
     sit.trigger()
     assert ("module", "sit", False) in h.calls
+    assert not any(call[0] == "module" and call[1] == "pomodoro" for call in h.calls)
 
 
 def test_pomodoro_sub_actions_present(qapp):
     h = Handlers()
     m = build_menu(None, MenuState(True, False, MODS, True), h.__dict__)
-    sub = actions(submenu_of(m))
+    tools = actions(submenu_of(m))
+    assert "开始 / 暂停" not in tools
+    pomodoro = tools["番茄钟"]
+    assert pomodoro.isCheckable() is False and pomodoro.menu() is not None
+    sub = actions(pomodoro.menu())
     for label in ("开始 / 暂停", "跳过", "重置"):
         assert label in sub
-    sub["跳过"].trigger()
-    assert ("pomodoro", "skip") in h.calls
+    for label, action in (("开始 / 暂停", "toggle"), ("跳过", "skip"), ("重置", "reset")):
+        sub[label].trigger()
+        assert ("pomodoro", action) in h.calls
 
 
 def test_quit_handler(qapp):

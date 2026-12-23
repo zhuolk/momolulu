@@ -1,6 +1,8 @@
 import copy
 from datetime import datetime, timedelta
 
+import pytest
+
 from modules.base import ModuleContext
 from modules.vitals import Vitals
 from pet.config import DEFAULTS
@@ -103,43 +105,54 @@ def test_feed_raises_satiety_and_mood_capped_at_hundred(qapp):
     assert m.mood == 100.0
 
 
-def test_low_threshold_does_not_notify_until_it_recovers(qapp):
+@pytest.mark.parametrize(
+    ("field", "category"),
+    [
+        ("mood", "unhappy-idle"),
+        ("energy", "tired-idle"),
+        ("satiety", "hungry-idle"),
+    ],
+)
+def test_low_vital_stays_reported_until_it_recovers(qapp, field, category):
     anims = []
     m, notes, _, clock, _ = make(
-        mood=5, animate=lambda category, duration_ms: anims.append((category, duration_ms))
+        animate=lambda value, duration_ms: anims.append((value, duration_ms)),
+        **{field: 5},
     )
-
-    clock.adv(hours=1)
+    clock.adv(seconds=1)
     m.tick(clock())
-    assert notes == []
-    mood_anims = [item for item in anims if item[0] == "unhappy-idle"]
-    assert mood_anims == [("unhappy-idle", 6000)]
 
-    clock.adv(hours=1)
+    assert m.low_category == category
+    assert notes == [] and anims == []  # 转为持续待机状态，不再插播一次性表情
+
+    clock.adv(seconds=60)
     m.tick(clock())
-    assert notes == []
-    assert [item for item in anims if item[0] == "unhappy-idle"] == [("unhappy-idle", 6000)]
+    assert m.low_category == category  # 低值持续期间一直保留，不会过几秒消失
 
-    m.feed(satiety=0, mood=60)  # 补到警戒线以上 → 重新武装
-    clock.adv(hours=20)
+    setattr(m, f"_{field}", 29.0)
+    m.feed(satiety=0, mood=0)
+    assert m.low_category == category  # 回到警戒线之前保持原状态，避免临界抖动
+
+    setattr(m, f"_{field}", 30.0)
+    m.feed(satiety=0, mood=0)
+    assert m.low_category is None
+
+    setattr(m, f"_{field}", 9.0)
+    m.feed(satiety=0, mood=0)
+    assert m.low_category == category  # 恢复后再次跌破可重新进入
+
+
+def test_multiple_low_vitals_use_a_stable_priority(qapp):
+    m, notes, _, clock, _ = make(mood=5, energy=5, satiety=5)
+    clock.adv(seconds=1)
     m.tick(clock())
+    assert m.low_categories == ("unhappy-idle", "tired-idle", "hungry-idle")
+    assert m.low_category == "unhappy-idle"
     assert notes == []
-    mood_anims = [item for item in anims if item[0] == "unhappy-idle"]
-    assert mood_anims == [("unhappy-idle", 6000), ("unhappy-idle", 6000)]
 
-
-def test_every_low_vital_animates_without_notifying(qapp):
-    anims = []
-    m, notes, _, clock, _ = make(
-        mood=5,
-        energy=5,
-        satiety=5,
-        animate=lambda category, duration_ms: anims.append((category, duration_ms)),
-    )
-    clock.adv(hours=1)
-    m.tick(clock())
-    assert notes == []
-    assert anims == [("unhappy-idle", 6000), ("tired-idle", 6000), ("eat", 6000)]
+    m.feed(satiety=0, mood=60)
+    assert m.low_categories == ("tired-idle", "hungry-idle")
+    assert m.low_category == "tired-idle"
 
 
 def test_values_are_written_back_to_config(qapp):

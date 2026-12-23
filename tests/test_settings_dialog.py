@@ -8,7 +8,7 @@ def test_widgets_initialised_from_config(qapp):
     d = SettingsDialog(copy.deepcopy(DEFAULTS))
     assert d.values()["pet"]["scale"] == DEFAULTS["pet"]["scale"]
     assert d.values()["modules"]["pomodoro"]["focus_min"] == 25
-    assert d.values()["modules"]["meal_reminder"]["times"] == ["12:00", "18:30"]
+    assert d.values()["modules"]["meal_reminder"]["times"] == ["12:30", "18:50"]
 
 
 def test_editing_values_roundtrips(qapp):

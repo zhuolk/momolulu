@@ -24,6 +24,9 @@ import random
 from collections.abc import Iterable
 from pathlib import Path
 
+# 数值低于阈值时循环展示的待机分类（行为机与数值模块共用）。
+VITAL_IDLE_CATEGORIES: tuple[str, ...] = ("unhappy-idle", "tired-idle", "hungry-idle")
+
 CATEGORIES: tuple[str, ...] = (
     "idle",
     "walk",
@@ -47,6 +50,7 @@ CATEGORIES: tuple[str, ...] = (
     "bricklay",
     "unhappy-idle",
     "tired-idle",
+    "hungry-idle",
     "shit",
     "music",
     "sleep1",

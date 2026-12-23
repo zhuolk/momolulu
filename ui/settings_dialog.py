@@ -36,7 +36,7 @@ _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 def parse_times(text: str) -> list[str]:
-    """把 "12:00, 18:30" 之类的输入解析成合法时刻列表。"""
+    """把 "12:30, 18:50" 之类的输入解析成合法时刻列表。"""
     parts = [p.strip() for p in str(text).replace("，", ",").replace(";", ",").split(",")]
     return [p for p in parts if _TIME_RE.match(p)]
 

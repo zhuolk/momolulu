@@ -266,7 +266,7 @@ def test_stroll_from_menu_walks_along_work_area_edge(qapp, tmp_path):
 
 
 def test_idle_move_walks_to_work_area_edge_and_restores_orientation(qapp, tmp_path):
-    """真实应用接线：到点横穿到工作区左缘，越走越拢，结束后回待机并取消镜像。"""
+    """真实应用接线：到点横穿到工作区左缘，越走越拢，全程不镜像并回到待机。"""
     root = build_root(tmp_path)
     data = load_categories(root / "assets" / "categories.json")
     for category in ("move-left", "move-right"):
@@ -287,7 +287,7 @@ def test_idle_move_walks_to_work_area_edge_and_restores_orientation(qapp, tmp_pa
         app._on_tick()
         assert app.behavior.state == MOVE_LEFT
         assert app.idle_mover.active is True
-        assert app.sprite._flipped is True
+        assert app.sprite._flipped is False
         assert app.sprite.x() < start_x and app.sprite.y() == start_y
 
         for _ in range(1000):
@@ -326,13 +326,14 @@ def test_pomodoro_focus_switches_the_idle_asset_to_think(qapp, tmp_path, monkeyp
     assert app.behavior.state == "IDLE"
 
     pomodoro = app.modules["pomodoro"]
-    pomodoro.set_enabled(True)
-    pomodoro.toggle()  # 待机 → 开始专注
+    assert pomodoro.enabled is False
+    app._pomodoro("toggle")  # 未单独启用时，右键菜单的番茄钟操作也应直接开始
+    assert pomodoro.enabled is True
 
     app._on_module_tick()
     assert app.behavior.state == "THINK"
 
-    pomodoro.reset()
+    app._pomodoro("reset")
     app._on_module_tick()
     assert app.behavior.state == "IDLE"
     app.shutdown()
@@ -459,8 +460,9 @@ def test_dec_25_christmas_plays_once_after_showup_then_returns_to_idle(
 def test_dec_24_birthday_sing_every_five_minutes_while_idle(
     qapp, tmp_path, monkeypatch
 ):
-    """12 月 24 日：待机每 5 分钟触发一次 sing 并冒泡 1 分钟。"""
+    """12 月 24 日：待机每 5 分钟判定一次，命中后唱 30 秒并冒泡 30 秒。"""
     _freeze_start_date(monkeypatch, 12, 24)
+    monkeypatch.setattr(pet_main.random, "random", lambda: 0.0)
     app = PetApp(root=_birthday_root(tmp_path, category="sing"))
     now = datetime(2025, 12, 24, 9, 0, 0)
     try:
@@ -479,11 +481,11 @@ def test_dec_24_birthday_sing_every_five_minutes_while_idle(
         assert app.sprite._current_category == "sing"
         assert app.toast.isVisible() is True
         assert app.toast.current_text == "Happy Birthday to You ~"
-        assert app.toast._timer.interval() == 60_000
+        assert app.toast._timer.interval() == 30_000
         until = app.behavior._state_until
         assert until is not None
         remaining = until - app.behavior._clock()
-        assert timedelta(seconds=59) < remaining <= timedelta(seconds=60)
+        assert timedelta(seconds=29) < remaining <= timedelta(seconds=30)
         assert app._next_birthday_sing_at == now + timedelta(minutes=10)
 
         app.sprite.play_finished.emit("sing")
@@ -495,9 +497,43 @@ def test_dec_24_birthday_sing_every_five_minutes_while_idle(
         app.shutdown()
 
 
+def test_birthday_sing_rolls_fifty_percent_at_each_due_check(
+    qapp, tmp_path, monkeypatch
+):
+    """生日唱歌每个到期点独立掷 50%；没命中不补播也不冒泡，等下一轮。"""
+    _freeze_start_date(monkeypatch, 12, 24)
+    app = PetApp(root=_birthday_root(tmp_path, category="sing"))
+    now = datetime(2025, 12, 24, 9, 0, 0)
+    try:
+        app.sprite.play_finished.emit("showup")
+        app.behavior.tick(app.behavior._state_until)
+        assert app.behavior.state == "IDLE"
+        app._maybe_birthday_sing(now)
+
+        monkeypatch.setattr(pet_main.random, "random", lambda: 0.5)
+        app._maybe_birthday_sing(now + timedelta(minutes=5))
+        assert app.behavior.state == "IDLE"
+        assert app.toast.isVisible() is False
+        assert app._next_birthday_sing_at == now + timedelta(minutes=10)
+
+        monkeypatch.setattr(pet_main.random, "random", lambda: 0.499999)
+        app._maybe_birthday_sing(now + timedelta(minutes=10))
+        assert app.behavior.state == "SING"
+        assert app.toast.isVisible() is True
+        assert app.toast._timer.interval() == 30_000
+        until = app.behavior._state_until
+        assert until is not None
+        remaining = until - app.behavior._clock()
+        assert timedelta(seconds=29) < remaining <= timedelta(seconds=30)
+        assert app._next_birthday_sing_at == now + timedelta(minutes=15)
+    finally:
+        app.shutdown()
+
+
 def test_birthday_sing_toast_hides_when_sing_times_out(qapp, tmp_path, monkeypatch):
     """sing 到时回待机时就收起生日气泡，且不能误收之后出现的普通提醒。"""
     _freeze_start_date(monkeypatch, 12, 24)
+    monkeypatch.setattr(pet_main.random, "random", lambda: 0.0)
     app = PetApp(root=_birthday_root(tmp_path, category="sing"))
     now = datetime(2025, 12, 24, 9, 0, 0)
     try:
@@ -529,6 +565,7 @@ def test_birthday_sing_toast_hides_when_sing_times_out(qapp, tmp_path, monkeypat
 def test_birthday_sing_requires_idle_state(qapp, tmp_path, monkeypatch):
     """到点时不是 idle 就不打断，等回到 idle 再唱。"""
     _freeze_start_date(monkeypatch, 12, 24)
+    monkeypatch.setattr(pet_main.random, "random", lambda: 0.0)
     app = PetApp(root=_birthday_root(tmp_path, category="sing"))
     now = datetime(2025, 12, 24, 9, 0, 0)
     try:
@@ -705,28 +742,84 @@ def test_buy_food_without_coins_does_not_show_toast(qapp, tmp_path, monkeypatch)
     app.shutdown()
 
 
-def test_low_vitals_does_not_toast_but_still_animates(qapp, tmp_path, monkeypatch):
+def test_low_vitals_keep_sustained_idle_without_toast_and_recover(
+    qapp, tmp_path, monkeypatch
+):
     root = build_root(tmp_path)
     cfg = load_config(root / "config.json")
     cfg["modules"]["vitals"]["mood"] = 9
     save_config(root / "config.json", cfg)
     app = PetApp(root=root)
-    shown, requested = [], []
-    original_request = app.behavior.request
-
-    def record_request(category, *args, **kwargs):
-        requested.append(category)
-        return original_request(category, *args, **kwargs)
-
+    shown = []
     monkeypatch.setattr(app.toast, "show_message", lambda text, *a, **kw: shown.append(text))
-    monkeypatch.setattr(app.behavior, "request", record_request)
+    try:
+        vitals = app.modules["vitals"]
+        vitals.tick(datetime.now() + timedelta(seconds=1))
+        app._sync_life()
+        app.behavior.tick(datetime.now() + timedelta(seconds=9))  # 开场动画收尾
 
-    app.modules["vitals"].tick(datetime.now() + timedelta(seconds=1))
+        assert shown == []
+        assert app.behavior.state == "UNHAPPY-IDLE"
+        assert app.behavior.is_idling is True
+        for seconds in (20, 40):
+            app.behavior.tick(datetime.now() + timedelta(seconds=seconds))
+            assert app.behavior.state == "UNHAPPY-IDLE"
 
-    assert shown == []
-    assert "unhappy-idle" in requested
-    assert app.behavior.state == "UNHAPPY-IDLE"
-    app.shutdown()
+        vitals.feed(satiety=0, mood=30)
+        app._sync_life()
+        assert app.behavior.state == "IDLE"
+        assert app.behavior.is_idling is True
+    finally:
+        app.shutdown()
+
+
+def test_low_satiety_uses_hungry_idle_category(qapp, tmp_path):
+    root = build_root(tmp_path)
+    data = load_categories(root / "assets" / "categories.json")
+    data["categories"]["hungry-idle"]["files"] = ["lulu_003.gif"]
+    save_categories(root / "assets" / "categories.json", data)
+    cfg = load_config(root / "config.json")
+    cfg["modules"]["vitals"]["satiety"] = 9
+    save_config(root / "config.json", cfg)
+    app = PetApp(root=root)
+    try:
+        app.modules["vitals"].tick(datetime.now() + timedelta(seconds=1))
+        app._sync_life()
+        app.behavior.tick(datetime.now() + timedelta(seconds=9))
+        assert app.behavior._idle_category == "hungry-idle"
+        assert app.behavior.state == "HUNGRY-IDLE"
+    finally:
+        app.shutdown()
+
+
+def test_sustained_low_vital_idle_can_still_be_locked_to_sleep(
+    qapp, tmp_path, monkeypatch
+):
+    root = build_root(tmp_path)
+    data = load_categories(root / "assets" / "categories.json")
+    data["categories"]["sleep"]["files"] = ["lulu_001.gif"]
+    save_categories(root / "assets" / "categories.json", data)
+    cfg = load_config(root / "config.json")
+    cfg["modules"]["vitals"]["mood"] = 9
+    save_config(root / "config.json", cfg)
+    locked = [False]
+    monkeypatch.setattr(pet_main, "is_session_locked", lambda: locked[0])
+    app = PetApp(root=root)
+    try:
+        app.modules["vitals"].tick(datetime.now() + timedelta(seconds=1))
+        app._sync_life()
+        app.behavior.tick(datetime.now() + timedelta(seconds=9))
+        assert app.behavior.state == "UNHAPPY-IDLE"
+
+        now = [app.clock()]
+        app.clock = lambda: now[0]
+        locked[0] = True
+        app._on_lock_sleep_tick()
+        now[0] += timedelta(seconds=180)
+        app._on_lock_sleep_tick()
+        assert app.behavior.state == "SLEEP"
+    finally:
+        app.shutdown()
 
 
 def test_status_line_combines_vitals_and_coins(qapp, tmp_path):
@@ -803,11 +896,11 @@ def test_soothe_puts_the_pet_to_sleep(qapp, tmp_path):
 
         app.behavior.on_play_finished("sleep1")
         started = app.behavior._clock()
-        app.behavior.tick(started + timedelta(seconds=59))
+        app.behavior.tick(started + timedelta(seconds=9))
         assert app.behavior.state == "SLEEP_PENDING"
         assert app.modules["vitals"]._sleeping is False
 
-        app.behavior.tick(started + timedelta(seconds=60))
+        app.behavior.tick(started + timedelta(seconds=10))
         assert app.behavior.state == "SLEEP"
         assert app.modules["vitals"]._sleeping is True  # 正式睡着后活力才回升
     finally:
@@ -898,6 +991,23 @@ def test_apply_settings_syncs_autostart(qapp, tmp_path, monkeypatch):
         app._apply_settings(cfg)
         assert calls[-1][0] is True
         assert app.config["autostart"] is True
+    finally:
+        app.shutdown()
+
+
+def test_apply_settings_reschedules_health_reminder_when_interval_changes(qapp, tmp_path):
+    """设置面板保存新的久坐间隔后，运行中的倒计时要立即按新间隔重排。"""
+    app = PetApp(root=build_root(tmp_path))
+    try:
+        reminder = app.modules["health_reminder"]
+        now = datetime(2026, 10, 20, 9, 30)
+        reminder._clock = lambda: now
+        cfg = copy.deepcopy(app.config)
+        cfg["modules"]["health_reminder"]["sit_min"] = 1
+
+        app._apply_settings(cfg)
+
+        assert reminder.next_at("sit") == now + timedelta(minutes=1)
     finally:
         app.shutdown()
 

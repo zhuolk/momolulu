@@ -67,7 +67,8 @@ _TOAST_MS = 6000
 _STARTUP_BIRTHDAY_MS = 60_000
 _STARTUP_CHRISTMAS_MS = 60_000
 _BIRTHDAY_SING_INTERVAL = timedelta(minutes=5)
-_BIRTHDAY_SING_MS = 60_000
+_BIRTHDAY_SING_CHANCE = 0.5
+_BIRTHDAY_SING_MS = 30_000
 _BIRTHDAY_SING_TEXT = "Happy Birthday to You ~"
 _PLAY_MOOD = 5
 _UPDATE_CHECK_DELAY_MS = 5000
@@ -369,9 +370,12 @@ class PetApp:
             self._save_config()
 
     def _pomodoro(self, action: str) -> None:
+        """执行番茄钟菜单操作；首次操作时自动启用，无需再手动拨总开关。"""
         module = self.modules.get("pomodoro")
-        if module is None:
+        if module is None or action not in ("toggle", "skip", "reset"):
             return
+        if not module.enabled:
+            module.set_enabled(True)
         if action == "toggle":
             module.toggle()
         elif action == "skip":
@@ -596,9 +600,9 @@ class PetApp:
             vitals.set_sleeping(state == SLEEP)
         if self._after_meal:
             self._after_meal = False
-            if state == "IDLE":  # 只在正常吃完时续播，被打断就取消
+            if self.behavior.is_idling:  # 只在正常吃完时续播，被打断就取消
                 self._start_shit()
-        if state == "IDLE":
+        if self.behavior.is_idling:
             if self._startup_birthday_pending:
                 self._play_startup_birthday()
             elif self._startup_christmas_pending:
@@ -693,12 +697,12 @@ class PetApp:
         """仅普通待机时，连续锁屏满三分钟自动进入睡眠；解锁不自动叫醒。"""
         if not self._lock_sleep.poll(now, is_session_locked()):
             return
-        if self.behavior.state != "IDLE":
+        if not self.behavior.is_idling:
             return
         self.behavior.request("sleep", PRIORITY_MODULE, once=False)
 
     def _maybe_birthday_sing(self, now: datetime | None = None) -> None:
-        """生日当天：待机时每 5 分钟唱一次歌并冒泡 1 分钟。"""
+        """生日当天：待机时每 5 分钟按 50% 几率唱一次歌并冒泡 30 秒。"""
         if now is None:
             now = self.clock()
         if not self._is_birthday(now):
@@ -709,9 +713,9 @@ class PetApp:
             return
         if now < self._next_birthday_sing_at:
             return
-        if self.behavior.state != "IDLE":
+        if not self.behavior.is_idling:
             return
-        if self.behavior.request(
+        if random.random() < _BIRTHDAY_SING_CHANCE and self.behavior.request(
             "sing", PRIORITY_MODULE, once=True, max_ms=_BIRTHDAY_SING_MS
         ):
             self._show_toast(_BIRTHDAY_SING_TEXT, duration_ms=_BIRTHDAY_SING_MS)
@@ -758,7 +762,7 @@ class PetApp:
         elif bricklaying:
             idle_cat = "bricklay"
         else:
-            idle_cat = "idle"
+            idle_cat = (vitals.low_category if vitals is not None else None) or "idle"
         if idle_cat != self._idle_category:
             self._idle_category = idle_cat
             self.behavior.set_idle_category(idle_cat)

@@ -83,7 +83,7 @@ def test_direction_is_none_without_screens_or_when_edge_hidden():
 def test_move_left_steps_straight_until_the_work_area_left_edge():
     sprite, mover, done = make(FakeSprite(x=500, y=300), bounds=(WORK,))
     assert mover.start("left") is True
-    assert sprite.flips[-1] is True  # 原素材朝右，往左走需要水平镜像
+    assert sprite.flips[-1] is False  # lulu_014 原图朝左，不需要镜像
     assert mover.active is True
 
     mover.tick()
@@ -94,6 +94,7 @@ def test_move_left_steps_straight_until_the_work_area_left_edge():
     assert (sprite.x(), sprite.y()) == (WORK[0], 300)
     assert mover.active is False and done == ["done"]
     assert sprite.flips[-1] is False  # 到边回待机时恢复原朝向
+    assert all(flag is False for flag in sprite.flips)
     count = len(sprite.moves)
     mover.tick()
     assert len(sprite.moves) == count  # 完成后不再移动/重复回调

@@ -82,3 +82,34 @@ def test_disable_silences_everything(qapp):
     m.set_enabled(False)
     clock.adv(minutes=200); m.tick(clock())
     assert notes == []
+
+
+def test_sync_config_reschedules_changed_sit_interval_from_now(qapp):
+    """保存更短的久坐间隔后，应从保存时刻按新间隔重新计时。"""
+    m, notes, clock, cfg = make(water=45, sit=60)
+    clock.adv(minutes=10)
+    cfg["modules"]["health_reminder"]["sit_min"] = 1
+
+    m.sync_config()
+
+    assert m.next_at("sit") == clock() + timedelta(minutes=1)
+    assert m.next_at("water") == datetime(2026, 10, 20, 9, 45)
+    clock.adv(seconds=59); m.tick(clock())
+    assert ("起来动一动吧", "sport") not in notes
+    clock.adv(seconds=1); m.tick(clock())
+    assert ("起来动一动吧", "sport") in notes
+
+
+def test_sync_config_keeps_countdown_when_only_snooze_changes(qapp):
+    """保存其他设置不能顺手重置正在走的提醒倒计时。"""
+    m, notes, clock, cfg = make(water=45, sit=1)
+    clock.adv(seconds=30)
+    cfg["modules"]["health_reminder"]["snooze_min"] = 5
+
+    m.sync_config()
+
+    assert m.next_at("sit") == datetime(2026, 10, 20, 9, 1)
+    clock.adv(seconds=29); m.tick(clock())
+    assert notes == []
+    clock.adv(seconds=1); m.tick(clock())
+    assert ("起来动一动吧", "sport") in notes

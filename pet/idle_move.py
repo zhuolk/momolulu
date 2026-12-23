@@ -1,7 +1,8 @@
 """待机自动横穿：在所在屏的工作区里左右走一段，不绕整屏、不旋转。
 
 路线按**整屏**选出当前所在屏幕，再在该屏工作区中水平移动：窗口中心在屏幕
-（工作区）中线右边就往左走，否则往右走。素材朝右，往左走用水平镜像。
+（工作区）中线右边就往左走，否则往右走。左右专用素材本身已朝行进方向，
+不再按方向镜像；起步时只清掉其他动作可能遗留的镜像。
 """
 
 from __future__ import annotations
@@ -91,7 +92,7 @@ class IdleMover:
         self._direction = direction
         self._target_x = wx if direction == "left" else wx + ww - self._sprite.width()
         self._active = True
-        self._sprite.set_flip(direction == "left")
+        self._sprite.set_flip(False)
         return True
 
     def tick(self) -> None:
@@ -114,7 +115,7 @@ class IdleMover:
             self._finish()
 
     def stop(self) -> None:
-        """中止自动横穿并恢复原朝向（不触发完成回调）。"""
+        """中止自动横穿并清掉镜像（不触发完成回调）。"""
         self._active = False
         self._sprite.set_flip(False)
 

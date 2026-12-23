@@ -21,6 +21,16 @@ def test_default_structure_and_fallback_chain():
     assert FALLBACK["drink"] == ("drink", "eat", "idle", "unassigned")
 
 
+def test_shipped_hungry_idle_shares_the_unhappy_idle_asset():
+    path = Path(__file__).resolve().parents[1] / "assets" / "categories.json"
+    data = load_categories(path)
+    assert "hungry-idle" in CATEGORIES
+    assert data["categories"]["hungry-idle"]["files"] == ["lulu_032.gif"]
+    assert data["categories"]["unhappy-idle"]["files"] == ["lulu_032.gif"]
+    assert loops_of(data, "lulu_032.gif") is True
+    assert enabled_of(data, "lulu_032.gif") is True
+
+
 def test_stroll_never_falls_back_to_other_categories(tmp_path):
     """散步只认 stroll：该类没素材就返回 None（调用方提示缺失），不借待机素材凑数。"""
     assert FALLBACK["stroll"] == ("stroll",)

@@ -15,9 +15,8 @@ from PyQt5.QtWidgets import QActionGroup, QMenu, QMessageBox, QWidgetAction
 from ui.status_card import StatusHeader, vital_icon
 from ui.theme import RADIUS, menu_style
 
-MENU_KEYS = ("pomodoro", "water", "sit", "meal", "hourly")
+MENU_KEYS = ("water", "sit", "meal", "hourly")
 MENU_LABELS = {
-    "pomodoro": "番茄钟",
     "water": "喝水提醒",
     "sit": "久坐提醒",
     "meal": "吃饭提醒",
@@ -172,14 +171,15 @@ def build_menu(parent, state: MenuState, handlers) -> QMenu:
     menu.addSeparator()
 
     tools = menu.addMenu("实用工具")
+    pomodoro = tools.addMenu("番茄钟")
+    for action_id, label in POMODORO_ACTIONS:
+        pomodoro.addAction(label).triggered.connect(_slot(handlers, "pomodoro", action_id))
+    tools.addSeparator()
     for key in MENU_KEYS:
         action = tools.addAction(MENU_LABELS[key])
         action.setCheckable(True)
         action.setChecked(bool(state.modules.get(key, False)))
         action.toggled.connect(_slot_module(handlers, key))
-    tools.addSeparator()
-    for action_id, label in POMODORO_ACTIONS:
-        tools.addAction(label).triggered.connect(_slot(handlers, "pomodoro", action_id))
 
     menu.addSeparator()
 

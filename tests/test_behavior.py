@@ -133,15 +133,15 @@ def test_showup_returns_to_idle_after_finish(qapp):
     assert b.state == "IDLE" and sp.played[-1] == "idle"
 
 
-def test_soothe_waits_one_minute_of_sleep2_before_entering_sleep(qapp):
-    """哄睡：`sleep1` 接 `sleep2`，`sleep2` 满一分钟才正式进入睡眠。"""
+def test_soothe_waits_ten_seconds_of_sleep2_before_entering_sleep(qapp):
+    """哄睡：`sleep1` 接 `sleep2`，`sleep2` 满十秒才正式进入睡眠。"""
     b, sp, clock = make()
     assert b.sleep() is True
     assert b.state == "SLEEP_PENDING" and sp.played[-1] == "sleep1"
     b.on_play_finished("sleep1")
     assert b.state == "SLEEP_PENDING" and sp.played[-1] == "sleep2"
 
-    clock.adv(seconds=59)
+    clock.adv(seconds=9)
     b.tick(clock())
     assert b.state == "SLEEP_PENDING" and sp.played[-1] == "sleep2"
 
@@ -151,7 +151,7 @@ def test_soothe_waits_one_minute_of_sleep2_before_entering_sleep(qapp):
 
 
 def test_soothe_falls_back_to_the_loop_when_intro_is_missing(qapp):
-    """没有入场素材时直接播 `sleep2`，满一分钟仍要进入 `sleep`。"""
+    """没有入场素材时直接播 `sleep2`，满十秒仍要进入 `sleep`。"""
 
     class NoIntroSprite(FakeSprite):
         def play(self, category, *, resume=False, remember=True):
@@ -165,7 +165,7 @@ def test_soothe_falls_back_to_the_loop_when_intro_is_missing(qapp):
     b.start()
     assert b.sleep() is True
     assert b.state == "SLEEP_PENDING" and sp.played[-1] == "sleep2"
-    clock.adv(seconds=60)
+    clock.adv(seconds=10)
     b.tick(clock())
     assert b.state == "SLEEP" and sp.played[-1] == "sleep"
 
@@ -202,18 +202,18 @@ def test_wake_cancels_pending_sleep_without_playing_awake(qapp):
 
 
 def test_interrupting_pending_sleep_does_not_fire_the_old_timer(qapp):
-    """哄睡前半段被提醒打断时，旧的一分钟期限不能把随后待机强行切回睡眠。"""
+    """哄睡前半段被提醒打断时，旧的十秒期限不能把随后待机强行切回睡眠。"""
     b, sp, clock = make()
     b.force_wander_chance(0.0)
     b.sleep()
     b.on_play_finished("sleep1")
-    clock.adv(seconds=30)
+    clock.adv(seconds=5)
     assert b.request("eat", PRIORITY_MODULE) is True
     assert b.state == "EAT" and "awake" not in sp.played
     b.on_play_finished("eat")
     assert b.state == "IDLE"
 
-    clock.adv(seconds=31)
+    clock.adv(seconds=6)
     b.tick(clock())
     assert b.state != "SLEEP" and "sleep" not in sp.played
 
@@ -719,3 +719,71 @@ def test_finished_idle_move_does_not_push_back_the_auto_walk_timer(qapp):
     clock.adv(seconds=2)
     b.tick(clock())
     assert b.state == "WANDER"
+
+
+def test_low_vital_idle_is_sustained_without_repeat_requests(qapp):
+    """数值低时是待机状态本身，不能按一次性表情几秒后自动消失。"""
+    for category in ("unhappy-idle", "tired-idle", "hungry-idle"):
+        b, sp, clock = make()
+        b.force_wander_chance(1.0)
+        b.set_idle_category(category)
+        assert b.state == category.upper()
+        assert b.is_idling is True
+        played_before = sp.played.count(category)
+
+        for _ in range(5):
+            clock.adv(seconds=10)
+            b.tick(clock())
+            assert b.state == category.upper()
+            assert b.is_idling is True
+
+        assert sp.played.count(category) == played_before
+        assert "walk" not in sp.played
+
+
+def test_low_vital_idle_suppresses_walks_but_can_still_sleep(qapp):
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["pet"]["state_intervals"]["idle_to_wander"] = [1, 2]
+    b, sp, clock = make(cfg, direction="left")
+    b.force_wander_chance(1.0)
+    b.set_idle_category("hungry-idle")
+
+    clock.adv(seconds=5)
+    b.tick(clock())
+    assert b.state == "HUNGRY-IDLE" and "walk" not in sp.played
+    assert b.is_idling is True
+
+    clock.adv(seconds=DEFAULTS["pet"]["state_intervals"]["idle_to_sleep"] - 5)
+    b.tick(clock())
+    assert b.state == "SLEEP" and sp.played[-1] == "sleep"
+    assert b.is_idling is False
+
+
+def test_low_vital_idle_skips_auto_move_but_keeps_its_category(qapp):
+    b, sp, clock = make(direction="left")
+    b.force_wander_chance(1.0)
+    b.set_idle_category("tired-idle")
+    clock.adv(seconds=DEFAULTS["pet"]["state_intervals"]["idle_to_move"] + 1)
+    b.tick(clock())
+    assert b.state == "TIRED-IDLE"
+    assert "move-left" not in sp.played
+    assert b._idle_category == "tired-idle"
+
+
+def test_low_vital_idle_resumes_after_a_short_interruption(qapp):
+    b, sp, clock = make()
+    b.set_idle_category("hungry-idle")
+    b.request("confuse", PRIORITY_USER)
+    assert b.is_idling is False
+
+    clock.adv(seconds=3)
+    b.on_play_finished("confuse")
+    assert b.state == "HUNGRY-IDLE" and b.is_idling is True
+
+
+def test_focus_and_work_idle_modes_are_not_plain_idling(qapp):
+    for category in ("think", "work", "bricklay"):
+        b, _sp, _clock = make()
+        b.set_idle_category(category)
+        assert b.state == category.upper()
+        assert b.is_idling is False

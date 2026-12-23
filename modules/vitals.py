@@ -9,8 +9,8 @@
 - 睡觉中（`set_sleeping`）：活力不再往下掉，改为回升。
 
 数值一变就写回 `ctx.config`（`modules.vitals`），落盘按 60 秒节流，免得每秒写盘。
-跌破 `low_threshold` 时只播一次表情动画、不弹文字气泡；回到 `warn_threshold`
-以上才重新武装，避免反复刷屏。
+低于 `low_threshold` 时进入对应的低值待机状态，由宿主持续展示、不弹文字气泡；
+回到 `warn_threshold` 以上才解除，避免临界值反复切换。
 """
 
 from __future__ import annotations
@@ -23,11 +23,11 @@ from pet.config import get
 
 _SAVE_INTERVAL_SECONDS = 60
 
-# 字段名 → (衰减速率配置键, 偏低时的表情分类)
+# 字段名 → (衰减速率配置键, 偏低时的持续待机分类)
 _LEVELS = (
     ("mood", "mood_decay_per_hour", "unhappy-idle"),
     ("energy", "energy_decay_per_hour", "tired-idle"),
-    ("satiety", "satiety_decay_per_hour", "eat"),
+    ("satiety", "satiety_decay_per_hour", "hungry-idle"),
 )
 
 
@@ -51,7 +51,7 @@ class Vitals(Module):
         self._sleeping = False
         self._working = False
         self._bricklaying = False
-        self._warned: set[str] = set()
+        self._low_fields: set[str] = set()
         self._last = clock()
         self._last_save = clock()
 
@@ -68,6 +68,21 @@ class Vitals(Module):
     @property
     def satiety(self) -> float:
         return self._satiety
+
+    @property
+    def low_categories(self) -> tuple[str, ...]:
+        """当前持续偏低的待机分类，按心情、活力、饱腹的固定顺序返回。"""
+        if not self._enabled:
+            return ()
+        return tuple(
+            category for field, _key, category in _LEVELS if field in self._low_fields
+        )
+
+    @property
+    def low_category(self) -> str | None:
+        """当前应展示的低值待机分类；停留到数值回到警戒线以上。"""
+        categories = self.low_categories
+        return categories[0] if categories else None
 
     def status_text(self) -> str:
         """托盘悬停里显示的一行数值。"""
@@ -139,16 +154,15 @@ class Vitals(Module):
     # ------------------------------------------------------------ 内部
 
     def _check_thresholds(self) -> None:
-        """跌破低阈值播一次表情动画；回到警戒线以上才重新武装。"""
+        """维护持续偏低的字段；回到警戒线以上才解除。"""
         low = self._number("low_threshold", 10.0)
         warn = self._number("warn_threshold", 30.0)
-        for field, _key, category in _LEVELS:
+        for field, _key, _category in _LEVELS:
             value = getattr(self, f"_{field}")
-            if value < low and field not in self._warned:
-                self._warned.add(field)
-                self.ctx.animate(category)
-            elif value >= warn and field in self._warned:
-                self._warned.discard(field)
+            if value < low:
+                self._low_fields.add(field)
+            elif value >= warn:
+                self._low_fields.discard(field)
 
     def _work_multiplier(self) -> float:
         value = self._number("work_decay_multiplier", 2.0)

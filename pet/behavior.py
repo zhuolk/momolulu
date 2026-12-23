@@ -12,6 +12,7 @@ from typing import Callable
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
+from pet.catalog import VITAL_IDLE_CATEGORIES
 from pet.config import get
 
 PRIORITY_IDLE = 0
@@ -47,11 +48,13 @@ _RESUME_MAX_MS = 15000  # 超过这个时间视为新场景，待机素材重新
 
 _SLEEP_CATEGORY = "sleep"       # 待机太久自动入睡时循环播的分类
 _SLEEP_INTRO = "sleep1"         # 哄睡：入场动画（播一次）
-_SLEEP_LOOP = "sleep2"          # 哄睡前段：循环一分钟再进入正式睡眠
-_SLEEP_LOOP_MS = 60_000         # 哄睡前段时长
+_SLEEP_LOOP = "sleep2"          # 哄睡前段：循环十秒再进入正式睡眠
+_SLEEP_LOOP_MS = 10_000         # 哄睡前段时长
 _SLEEP_CATEGORIES = (_SLEEP_CATEGORY, _SLEEP_INTRO, _SLEEP_LOOP)
 _AWAKE_CATEGORY = "awake"
 _SHOWUP_CATEGORY = "showup"
+# 普通待机与低值待机共用自动入睡资格；专注 / 上班 / 搬砖不算普通待机。
+_RESTING_CATEGORIES = ("idle", *VITAL_IDLE_CATEGORIES)
 
 
 def state_of(category: str) -> str:
@@ -97,6 +100,15 @@ class Behavior(QObject):
     def state(self) -> str:
         return self._state
 
+    @property
+    def is_idling(self) -> bool:
+        """是否处于普通待机（含持续低值待机），不含专注 / 上班 / 搬砖。"""
+        return (
+            self._priority == PRIORITY_IDLE
+            and self._idle_category in _RESTING_CATEGORIES
+            and self._state == state_of(self._idle_category)
+        )
+
     # ------------------------------------------------------------ 生命周期
 
     def start(self) -> None:
@@ -130,7 +142,7 @@ class Behavior(QObject):
         return self.request(_SHOWUP_CATEGORY, priority, once=True)
 
     def sleep(self, priority: int = PRIORITY_MODULE) -> bool:
-        """手动哄睡：`sleep1` 播完接 `sleep2`，循环满一分钟再由 `tick` 进入正式睡眠 `sleep`。
+        """手动哄睡：`sleep1` 播完接 `sleep2`，循环满十秒再由 `tick` 进入正式睡眠 `sleep`。
 
         缺素材时跳过对应阶段；全部没素材时返回 False。
         """
@@ -264,13 +276,15 @@ class Behavior(QObject):
             return
 
         idle_seconds = (now - self._last_user_activity).total_seconds()
-        if self._idle_category == "idle" and idle_seconds >= self._sleep_after():
+        if self._idle_category in _RESTING_CATEGORIES and idle_seconds >= self._sleep_after():
             if self._chance(_SLEEP_CHANCE) and self.request("sleep", PRIORITY_AUTO, once=False):
                 return
             # 掷到不睡、或压根没有睡觉素材（`request` 返回 False）：按常规节奏走小动作。
             # 「到点就无脑动一下」加上每 tick 重掷，会让动作一个接一个连播（看着像抽搐）。
         if self._state in (MOVE_LEFT, MOVE_RIGHT):
             return  # 横穿途中只允许被到点的自动入睡打断，不在这里另起小动作
+        if self._idle_category in VITAL_IDLE_CATEGORIES:
+            return  # 低值待机是持续状态，不叠播随机走路；到点入睡已在上方处理
         if self._state == IDLE and self._idle_category == "idle":
             if self._idle_move_due is None:
                 self._idle_move_due = self._next_idle_move_at(now)

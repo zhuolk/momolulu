@@ -28,6 +28,9 @@ class HealthReminder(Module):
         super().__init__(ctx)
         self._clock = clock
         self._next: dict[str, datetime] = {which: clock() for which in _SPECS}
+        self._intervals: dict[str, int] = {
+            which: self._interval_min(which) for which in _SPECS
+        }
 
     # ------------------------------------------------------------ 只读属性
 
@@ -63,14 +66,26 @@ class HealthReminder(Module):
                 # 以 now 为基准重排，长时间挂起也只补发一次
                 self._next[which] = now + timedelta(minutes=self._interval_min(which))
 
+    def sync_config(self) -> None:
+        """设置保存后，只把间隔确实变了的提醒从此刻起按新间隔重排。"""
+        now = self._clock()
+        for which in (WATER, SIT):
+            interval = self._interval_min(which)
+            if interval != self._intervals[which]:
+                self._next[which] = now + timedelta(minutes=interval)
+                self._intervals[which] = interval
+
     # ------------------------------------------------------------ 控制
 
     def reset_schedule(self) -> None:
         """把两个提醒重新排到「此刻 + 各自间隔」。"""
         now = self._clock()
-        self._next = {
-            which: now + timedelta(minutes=self._interval_min(which)) for which in _SPECS
-        }
+        self._next = {}
+        self._intervals = {}
+        for which in _SPECS:
+            interval = self._interval_min(which)
+            self._next[which] = now + timedelta(minutes=interval)
+            self._intervals[which] = interval
 
     def snooze(self, which: str) -> None:
         """把指定提醒推后 `snooze_min` 分钟。"""

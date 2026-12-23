@@ -13,7 +13,7 @@ def test_defaults_match_spec():
         "vitals",
         "economy",
     }
-    assert DEFAULTS["modules"]["meal_reminder"]["times"] == ["12:00", "18:30"]
+    assert DEFAULTS["modules"]["meal_reminder"]["times"] == ["12:30", "18:50"]
     assert DEFAULTS["pet"]["state_intervals"] == {
         "idle_to_wander": [3300, 3900],
         "idle_to_move": 180,
@@ -74,7 +74,7 @@ def test_validate_fixes_invalid_types_and_negatives():
     assert out["pet"]["scale"] == DEFAULTS["pet"]["scale"]
     assert out["pet"]["state_intervals"]["idle_to_sleep"] == 1800
     assert out["modules"]["pomodoro"] == {"enabled": False, "focus_min": 25, "break_min": 5}
-    assert out["modules"]["meal_reminder"]["times"] == ["12:00", "18:30"]
+    assert out["modules"]["meal_reminder"]["times"] == ["12:30", "18:50"]
 
 
 def test_validate_keeps_valid_values_and_rejects_bad_times():
@@ -82,7 +82,7 @@ def test_validate_keeps_valid_values_and_rejects_bad_times():
     cfg["modules"]["meal_reminder"]["times"] = ["08:00", "20:15"]
     assert validate(cfg)["modules"]["meal_reminder"]["times"] == ["08:00", "20:15"]
     cfg["modules"]["meal_reminder"]["times"] = ["25:99", "abc"]
-    assert validate(cfg)["modules"]["meal_reminder"]["times"] == ["12:00", "18:30"]
+    assert validate(cfg)["modules"]["meal_reminder"]["times"] == ["12:30", "18:50"]
 
 
 def test_validate_does_not_mutate_input_and_keeps_unknown_keys():
@@ -163,7 +163,7 @@ def test_v3_migration_moves_old_default_birthday_without_resetting_progress(tmp_
         },
     }, ensure_ascii=False))
     cfg = load_config(p)
-    assert cfg["version"] == 4
+    assert cfg["version"] == 5
     assert cfg["pet"]["birthday"] == "12-24"
     assert cfg["pet"]["scale"] == 1.25
     assert cfg["modules"]["vitals"]["mood"] == 42.5
@@ -177,7 +177,7 @@ def test_v3_migration_keeps_custom_birthday(tmp_path):
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"version": 3, "pet": {"birthday": "01-01"}}))
     cfg = load_config(p)
-    assert cfg["version"] == 4
+    assert cfg["version"] == 5
     assert cfg["pet"]["birthday"] == "01-01"
 
 
@@ -186,6 +186,33 @@ def test_v4_keeps_birthday_explicitly_set_to_old_default(tmp_path):
     p = tmp_path / "c.json"
     p.write_text(json.dumps({"version": 4, "pet": {"birthday": "12-23"}}))
     assert load_config(p)["pet"]["birthday"] == "12-23"
+
+
+def test_v4_migration_updates_old_default_meal_times(tmp_path):
+    """v4 仍停留在旧默认吃饭时刻的配置，升到 v5 时跟着新默认值走。"""
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({
+        "version": 4,
+        "pet": {"birthday": "12-23"},
+        "modules": {"meal_reminder": {"times": ["12:00", "18:30"]}},
+    }, ensure_ascii=False))
+    cfg = load_config(p)
+    assert cfg["version"] == 5
+    assert cfg["modules"]["meal_reminder"]["times"] == ["12:30", "18:50"]
+    # 上一版的生日迁移不因版本再次升级而重复执行。
+    assert cfg["pet"]["birthday"] == "12-23"
+
+
+def test_v4_migration_keeps_custom_meal_times(tmp_path):
+    """v4 → v5 只改旧默认时刻，用户自己设置的吃饭提醒时间保留。"""
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({
+        "version": 4,
+        "modules": {"meal_reminder": {"times": ["08:00", "20:15"]}},
+    }, ensure_ascii=False))
+    cfg = load_config(p)
+    assert cfg["version"] == 5
+    assert cfg["modules"]["meal_reminder"]["times"] == ["08:00", "20:15"]
 
 
 def test_configurable_move_and_sleep_intervals_and_chance():

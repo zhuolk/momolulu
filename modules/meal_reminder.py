@@ -1,4 +1,4 @@
-"""吃饭提醒：每天在配置的时刻（默认 12:00 / 18:30）提醒一次，错过的时刻不补发。"""
+"""吃饭提醒：每天在配置的时刻（默认 12:30 / 18:50）提醒一次，错过的时刻不补发。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Callable
 from modules.base import MODULE_CLASSES, Module, ModuleContext
 from pet.config import get
 
-DEFAULT_TIMES = ("12:00", "18:30")
+DEFAULT_TIMES = ("12:30", "18:50")
 WINDOW_SECONDS = 60
 
 

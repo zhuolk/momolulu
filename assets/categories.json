@@ -137,6 +137,12 @@
       ],
       "track": "transparent"
     },
+    "hungry-idle": {
+      "files": [
+        "lulu_032.gif"
+      ],
+      "track": "transparent"
+    },
     "shit": {
       "files": [
         "lulu_035.gif"
