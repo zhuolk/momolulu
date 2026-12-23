@@ -75,26 +75,26 @@ def test_session_lock_sleeps_when_idle_after_three_minutes_and_unlock_keeps_slee
         now = [app.clock()]
         app.clock = lambda: now[0]
 
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         assert app.behavior.state == "IDLE"
 
         locked[0] = True
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         now[0] += timedelta(seconds=179)
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         assert app.behavior.state == "IDLE"
 
         now[0] += timedelta(seconds=1)
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         assert app.behavior.state == "SLEEP"
         assert app.modules["vitals"]._sleeping is True
 
         now[0] += timedelta(seconds=1)
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         assert app.behavior.state == "SLEEP"
 
         locked[0] = False
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         assert app.behavior.state == "SLEEP"
         assert app.modules["vitals"]._sleeping is True
 
@@ -104,6 +104,28 @@ def test_session_lock_sleeps_when_idle_after_three_minutes_and_unlock_keeps_slee
         assert app.modules["vitals"]._sleeping is False
     finally:
         app.shutdown()
+
+
+def test_lock_sleep_checks_every_minute_on_its_own_timer(qapp, tmp_path, monkeypatch):
+    """锁屏检测独立每分钟一次，不再挂在每秒的模块定时器上。"""
+    calls = []
+    monkeypatch.setattr(
+        pet_main, "is_session_locked", lambda: calls.append(True) or False
+    )
+    app = PetApp(root=build_root(tmp_path))
+    try:
+        timer = app._lock_sleep_timer
+        assert timer.isActive() is True
+        assert timer.interval() == 60_000
+
+        app._on_module_tick()
+        assert calls == []
+
+        timer.timeout.emit()
+        assert calls == [True]
+    finally:
+        app.shutdown()
+    assert timer.isActive() is False
 
 
 def test_session_lock_does_not_interrupt_work(qapp, tmp_path, monkeypatch):
@@ -118,11 +140,11 @@ def test_session_lock_does_not_interrupt_work(qapp, tmp_path, monkeypatch):
 
         now = app.clock()
         app.clock = lambda: now
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         locked[0] = True
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         app.clock = lambda: now + timedelta(seconds=180)
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
 
         assert app.behavior.state == "WORK"
         assert app.modules["economy"].working is True
@@ -145,15 +167,15 @@ def test_session_lock_does_not_change_already_sleeping_pet(
 
         now = app.clock()
         app.clock = lambda: now
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         locked[0] = True
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         app.clock = lambda: now + timedelta(seconds=180)
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         assert app.behavior.state == "SLEEP"
 
         locked[0] = False
-        app._on_module_tick()
+        app._on_lock_sleep_tick()
         assert app.behavior.state == "SLEEP"
         assert app.modules["vitals"]._sleeping is True
     finally:
@@ -181,10 +203,12 @@ def test_passthrough_and_edge_hide_survive_toggle(qapp, tmp_path):
     app = PetApp(root=build_root(tmp_path))
     app.sprite.set_passthrough(True)
     app.sprite.set_passthrough(False)
-    assert app.edge_hider.maybe_hide((4, 400)) is True
+    geo = QApplication.primaryScreen().geometry()
+    assert app.edge_hider.maybe_hide((geo.x() + 4, 400)) is False
+    assert app.edge_hider.is_hidden is False
+    assert app.edge_hider.maybe_hide((geo.x(), 400)) is True
     assert app.edge_hider.is_hidden is True
     # 鼠标划过桔子不再自动弹出；把桔子拖离边缘松手才恢复显示
-    geo = QApplication.primaryScreen().geometry()
     centre = (geo.x() + geo.width() // 2 - app.sprite.width() // 2, geo.y() + geo.height() // 2)
     assert app.edge_hider.maybe_hide(centre) is False
     assert app.edge_hider.is_hidden is False
@@ -284,10 +308,10 @@ def test_leaving_edge_hide_plays_showup_again(qapp, tmp_path):
     calls = []
     app.behavior.play_showup = lambda: calls.append(True) or True
 
-    app.edge_hider.maybe_hide((4, 400))
+    geo = QApplication.primaryScreen().geometry()
+    app.edge_hider.maybe_hide((geo.x(), 400))
     assert calls == []
 
-    geo = QApplication.primaryScreen().geometry()
     centre = (geo.x() + geo.width() // 2, geo.y() + geo.height() // 2)
     app.edge_hider.maybe_hide(centre)
     assert calls == [True]

@@ -62,6 +62,7 @@ _SAVE_DELAY_MS = 500
 _TICK_MS = 100
 _FS_CHECK_MS = 1000
 _MODULE_TICK_MS = 1000
+_LOCK_SLEEP_CHECK_MS = 60_000
 _TOAST_MS = 6000
 _STARTUP_BIRTHDAY_MS = 60_000
 _STARTUP_CHRISTMAS_MS = 60_000
@@ -187,6 +188,10 @@ class PetApp:
         self._module_timer = QTimer()
         self._module_timer.setInterval(_MODULE_TICK_MS)
         self._module_timer.timeout.connect(self._on_module_tick)
+
+        self._lock_sleep_timer = QTimer()
+        self._lock_sleep_timer.setInterval(_LOCK_SLEEP_CHECK_MS)
+        self._lock_sleep_timer.timeout.connect(self._on_lock_sleep_tick)
 
         self._menu: QMenu | None = None
         self.clock = datetime.now
@@ -678,12 +683,15 @@ class PetApp:
 
     def _on_module_tick(self) -> None:
         now = self.clock()
-        self._poll_lock_sleep(now)
         for module in self.modules.values():
             if module.enabled:
                 module.tick(now)
         self._sync_life()
         self._maybe_birthday_sing(now)
+
+    def _on_lock_sleep_tick(self) -> None:
+        """独立每分钟检查一次锁屏，不占用每秒的模块定时器。"""
+        self._poll_lock_sleep(self.clock())
 
     def _poll_lock_sleep(self, now: datetime) -> None:
         """仅普通待机时，连续锁屏满三分钟自动进入睡眠；解锁不自动叫醒。"""
@@ -913,6 +921,7 @@ class PetApp:
         self.edge_hider.restore_from_config()
         self._tick_timer.start()
         self._fs_timer.start()
+        self._lock_sleep_timer.start()
         if not self.edge_hider.is_hidden:  # 直接以贴边隐藏形态启动时不算「露面」
             self._play_showup()
         self._schedule_startup_birthday()
@@ -957,6 +966,7 @@ class PetApp:
         self._tick_timer.stop()
         self._fs_timer.stop()
         self._module_timer.stop()
+        self._lock_sleep_timer.stop()
         self.behavior.stop()
         self._save_timer.stop()
         self.toast.hide()

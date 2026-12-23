@@ -211,12 +211,10 @@ class Behavior(QObject):
         self._state_category = None
         self._state_until = None
         self._sleep_loop_until = None
-        self._sprite.freeze()  # 被拎起时定格当前一帧，不用「走动」素材代替
         self._set_state(DRAGGED)
 
     def on_drag_finished(self) -> None:
         self._last_user_activity = self._clock()
-        self._sprite.unfreeze()
         self._to_idle()
 
     def on_play_finished(self, category: str) -> None:

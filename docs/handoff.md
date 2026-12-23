@@ -11,8 +11,8 @@
 
 - 仓库（**公开**）：<https://github.com/zhuolk/momolulu>
 - 分支：`main` —— 发布直接推 `main`，自动更新只认 `main` 上的 `update/latest.json`
-- 当前版本：`0.3.4`（唯一来源 `pet/version.py` 的 `VERSION`）
-- 测试：498 个 pytest 用例全量通过
+- 当前版本：`0.3.5`（唯一来源 `pet/version.py` 的 `VERSION`）
+- 测试：499 个 pytest 用例全量通过
 - 本地构建：PyInstaller onedir 约 119 MB；分发 zip 约 52 MB。若旧程序占用 dist，可用 `tools_cli/build.py --out <独立目录>`。
 - 已具备自动更新：启动时探测远端 `latest.json`，有新版弹窗征得同意后下载整包自替换（详见「自动更新」）
 
@@ -168,7 +168,7 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
     仍直接请求 `sleep`，不经过 `SLEEP_PENDING`。
   - `awake`：正式睡着（`SLEEP`）后被任何请求打断时插播一次（`request()` 检测到从 `sleep` 出来，
     `_to_idle()` 那条路走同一个入口），最多 8s 后回待机（可循环素材也靠这个计时兜底）。
-  - **锁屏自动入睡** `pet/lock_sleep.py`：主循环每秒查 `pet.winutil.is_session_locked()`，连续锁屏满
+  - **锁屏自动入睡** `pet/lock_sleep.py`：独立的 60 秒 `QTimer` 查 `pet.winutil.is_session_locked()`，连续锁屏满
     `LOCK_SLEEP_DELAY_SECONDS = 180` 秒且 `behavior.state == "IDLE"`（普通待机）时才自动
     `request("sleep", PRIORITY_MODULE)`，跳过 `sleep1/sleep2` 直接进入正式睡眠。上班、专注、搬砖、
     走路、拖拽、已睡着或正在哄睡等非待机状态不会触发。解锁只清掉本次锁屏计时，不调用 `wake()`，
@@ -178,10 +178,10 @@ docs/                 本文件 + `handoff-prompt.md`（新会话开场提示词
     `SessionState`；Windows 7 / Server 2008 R2 的该标志有历史反向缺陷，不支持。固定 3 分钟，暂不进
     `config.json` 或设置面板。
   - 专注、上班、搬砖分别将待机分类切为 `think`、`work`、`bricklay`；期间可自主走动，不会自动入睡。
-   - 拖拽：`on_drag_started` 进入 `DRAGGED` 并定格当前一帧，不再切旧 `move` 分类；松手后按短暂打断窗口恢复待机素材。
+   - 拖拽：`on_drag_started` 进入 `DRAGGED`，保持当前动画继续播放，不切换到旧的 `move` 分类；松手后按短暂打断窗口恢复待机素材。
   - `sport`：久坐提醒触发时播（`modules/health_reminder.py` 的 SIT 表情分类）。
-- **贴边隐藏** `pet/edge_hide.py`：拖到屏幕左右边缘松手即缩进屏幕外，只露 **24px** 桔子窄条
-  （`DEFAULT_EDGE_PX = DEFAULT_STRIP_PX = 24`）；
+- **贴边隐藏** `pet/edge_hide.py`：拖到屏幕左右边缘、窗口边缘触碰到屏幕边缘后松手即缩进屏幕外，只露 **24px** 桔子窄条
+  （`DEFAULT_STRIP_PX = 24`，靠近但未触碰边缘时不隐藏）；
   **只有把桔子拖离边缘并松手才恢复显示**，鼠标划过 / 悬停都不唤醒。状态持久化到 `config.json` 的 `pet.edge_hide`。
 - **鼠标穿透双模式**：交互模式可拖拽；穿透模式不拦截鼠标（`winutil` 里改窗口扩展样式）。
 - **托盘**：图标固定由 `lulu_008.gif` 首帧生成 64×64 PNG（`assets/tray_icon.png`，缺失时自动重建）；

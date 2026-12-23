@@ -13,6 +13,8 @@ class FakeSprite:
         self.resume_flags = []
         self.remember_flags = []
         self.frozen = False
+        self.freeze_calls = 0
+        self.unfreeze_calls = 0
 
     def play(self, category, *, resume=False, remember=True):
         self.played.append(category)
@@ -20,8 +22,13 @@ class FakeSprite:
         self.remember_flags.append(remember)
         return True
 
-    def freeze(self): self.frozen = True
-    def unfreeze(self): self.frozen = False
+    def freeze(self):
+        self.frozen = True
+        self.freeze_calls += 1
+
+    def unfreeze(self):
+        self.frozen = False
+        self.unfreeze_calls += 1
 
 
 class NoSleepSprite(FakeSprite):
@@ -81,17 +88,19 @@ def test_event_state_returns_to_idle_on_finish_or_timeout(qapp):
     assert b.state == "IDLE"
 
 
-def test_drag_freezes_current_frame_and_beats_module(qapp):
+def test_drag_keeps_current_animation_playing_and_beats_module(qapp):
     b, sp, _ = make()
     b.request("eat", PRIORITY_MODULE)
     played = list(sp.played)
     b.on_drag_started()
-    assert b.state == "DRAGGED" and sp.frozen is True
-    assert sp.played == played  # 不再用「走动」素材代替被拎起来的画面
+    assert b.state == "DRAGGED" and sp.frozen is False
+    assert sp.freeze_calls == 0  # 拖拽不能定格当前帧，要继续播放
+    assert sp.played == played  # 不用「走动」素材代替被拎起来的画面
     b.request("walk", PRIORITY_AUTO)
     assert b.state == "DRAGGED"
     b.on_drag_finished()
     assert b.state == "IDLE" and sp.frozen is False
+    assert sp.freeze_calls == sp.unfreeze_calls == 0
 
 
 def test_waking_from_sleep_plays_awake_once(qapp):

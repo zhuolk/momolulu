@@ -1,4 +1,4 @@
-"""贴边隐藏：拖到屏幕左右边缘松手后滑出屏外，只留一条桔子。
+"""贴边隐藏：拖到屏幕左右边缘、触碰到边缘后松手才滑出屏外，只留一条桔子。
 
 缩回后不会因为鼠标划过桔子就自己弹出来（避免误触），必须把桔子拖离边缘再松手才会恢复显示。
 """
@@ -11,7 +11,6 @@ from PyQt5.QtCore import QObject, pyqtSignal
 
 from pet.config import get
 
-DEFAULT_EDGE_PX = 24
 DEFAULT_STRIP_PX = 24
 
 
@@ -19,14 +18,13 @@ def hidden_x(
     pos: tuple[int, int],
     size: tuple[int, int],
     screen: tuple[int, int, int, int],
-    edge_px: int = DEFAULT_EDGE_PX,
     strip_px: int = DEFAULT_STRIP_PX,
 ) -> int | None:
-    """靠近左右边缘时返回「贴边隐藏」后的窗口左上角 x；不在边缘返回 None。"""
+    """窗口边缘触碰到左右屏幕边缘时返回贴边后的窗口左上角 x；未触碰返回 None。"""
     sx, sy, sw, sh = screen
-    if pos[0] - sx <= edge_px:
+    if pos[0] <= sx:
         return sx - size[0] + strip_px
-    if pos[0] + size[0] >= sx + sw - edge_px:
+    if pos[0] + size[0] >= sx + sw:
         return sx + sw - strip_px
     return None
 
@@ -58,14 +56,12 @@ class EdgeHider(QObject):
         config: dict,
         screens_provider: Callable[[], list[tuple[int, int, int, int]]],
         strip_px: int = DEFAULT_STRIP_PX,
-        edge_px: int = DEFAULT_EDGE_PX,
     ):
         super().__init__()
         self._sprite = sprite
         self._config = config
         self._screens_provider = screens_provider
         self._strip_px = strip_px
-        self._edge_px = edge_px
 
         self._hidden = False
         self._side: str | None = None
@@ -85,12 +81,12 @@ class EdgeHider(QObject):
     # ------------------------------------------------------------ 隐藏 / 恢复
 
     def maybe_hide(self, pos: tuple[int, int]) -> bool:
-        """松手位置靠近左右边缘则贴边隐藏；不在边缘则取消贴边模式（恢复显示）。"""
+        """松手时窗口触碰到左右屏幕边缘则贴边隐藏；未触碰则取消贴边模式。"""
         screen = self._screen_for(pos)
         if screen is None:
             self.detach()
             return False
-        x = hidden_x(pos, self._size(), screen, self._edge_px, self._strip_px)
+        x = hidden_x(pos, self._size(), screen, self._strip_px)
         if x is None:
             self.detach()
             return False
