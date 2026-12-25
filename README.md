@@ -5,7 +5,7 @@
 并支持启动时自动检查的素材热更与主程序自动更新。
 
 - 仓库：<https://github.com/zhuolk/momolulu>
-- 当前版本：`1.0.0`（见 `pet/version.py`）
+- 当前版本：`1.0.1`（见 `pet/version.py`）
 - 平台：Windows
 
 ## 特性
@@ -108,7 +108,7 @@ python tools_cli/build.py              # 打包
 ## 开发
 
 ```powershell
-python -m pytest -q -p no:cacheprovider   # 1.0.0 共 524 个用例
+python -m pytest -q -p no:cacheprovider   # 1.0.1 共 524 个用例
 python tools_cli/build.py                 # 打包到 dist/momolulu/，产出 dist/momolulu-<版本>.zip 与 dist/latest.json
 ```
 
