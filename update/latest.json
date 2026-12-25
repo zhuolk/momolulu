@@ -1,10 +1,10 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "notes": "",
   "package": {
-    "url": "https://github.com/zhuolk/momolulu/releases/download/v1.0.0/momolulu-1.0.0.zip",
-    "sha256": "1a83396dfa7a2677a49d1e964449614d070e6ef8b8d9bde559e294513aab7d8c",
-    "size": 62124333
+    "url": "https://github.com/zhuolk/momolulu/releases/download/v1.0.1/momolulu-1.0.1.zip",
+    "sha256": "bcabe56a6b6a3b6af5d73b34695aa3e837d8b67d122c984b537ee09352534514",
+    "size": 62220106
   },
   "assets": {
     "base": "https://raw.githubusercontent.com/zhuolk/momolulu/main/assets/",
@@ -23,7 +23,7 @@
       "processed/lulu_020.gif": "4c28c8b9271c45507ca99c501a21f379",
       "processed/lulu_021.gif": "c87f16384096945d7a66eeb55e067ca0",
       "processed/lulu_022.gif": "5d5fe993c04b009d475079936d3b25d4",
-      "processed/lulu_023.gif": "6b046b674f71f464bec034a505871624",
+      "processed/lulu_023.gif": "f1385b5ca110c01538c971c44e404254",
       "processed/lulu_025.gif": "368bd65e15dfb02e0ca9b0a5a328865e",
       "processed/lulu_026.gif": "9df36bcc1e05b50ae64cafa7fac94e51",
       "processed/lulu_027.gif": "80c37b2f3216474fd5ce0c6d18e51039",
@@ -43,7 +43,7 @@
       "processed/lulu_041.gif": "77c90595b7104f8d10e9f0650a7a37f5",
       "processed/lulu_042.gif": "1d04484696f82e68386fa65630673dcc",
       "processed/lulu_043.gif": "c9f042dd8303787c98ced7da8d543c22",
-      "categories.json": "612108c7eff9a16b1f0ae71c54c92ab0"
+      "categories.json": "4fddf706500b0e4cf83ae318bef64f05"
     }
   }
 }
